@@ -26,6 +26,10 @@ kiwi-custodia is part of the Kiwi desktop, next to kiwi-proxy and kiwi-fox.
   Podman.
 - License: GPL-3.0-or-later
 
+> [!NOTE]
+> Made with the help of AI (Anthropic's Claude, GitHub Copilot) and tested before every release.
+> Mistakes can still happen: please [tell us](https://github.com/derlocke-ng/kiwi-custodia/issues).
+
 ## Install
 
 ```bash
