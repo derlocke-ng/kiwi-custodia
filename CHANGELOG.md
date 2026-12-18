@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The tunnel image is based on Alpine 3.25.** Alpine 3.21 is supported
+  only on request since 1 November 2026. tun2socks and its pinned checksums
+  are unchanged.
+
 ## 0.8.0
 
 - **A notice under the header when the snapshot folder holds newer copies**

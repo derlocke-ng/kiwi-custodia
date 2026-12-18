@@ -34,7 +34,7 @@ Some features need a newer kiwi-proxy:
 ## Supported systems
 
 kiwi-custodia belongs to the Kiwi desktop, a Fedora Atomic workstation. The
-tunnel image is based on Alpine 3.21 and is built for x86_64 and aarch64.
+tunnel image is based on Alpine 3.25 and is built for x86_64 and aarch64.
 These are the tests that run automatically:
 
 | What is tested | Where |

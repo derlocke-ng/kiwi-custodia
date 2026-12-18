@@ -7,7 +7,7 @@
 #
 # tun2socks is pinned by version and checksum; the release zip holds one static
 # binary. python3 is only for the DNS stub a remote-DNS exit (Tor) needs.
-FROM docker.io/library/alpine:3.21
+FROM docker.io/library/alpine:3.25
 
 ARG TUN2SOCKS_VERSION=v2.7.0
 # sha256 of tun2socks-linux-<arch>.zip for that version
