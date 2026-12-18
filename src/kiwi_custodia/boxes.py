@@ -432,6 +432,30 @@ def state(box: Box) -> BoxState:
     return "stopped"
 
 
+def states(found: list[Box]) -> dict[str, BoxState]:
+    """state() for every box from one podman query (the running containers'
+    names) instead of three or four a box: what the window's refresh shows.
+    podman failing raises, so the window keeps what it showed."""
+    names = getattr(podman, "running_names", None)  # kiwi-proxy 0.30+
+    if names is None:
+        return {b.id: state(b) for b in found}
+    from kiwi_proxy import paths as proxy_paths
+
+    up = names("")
+    out: dict[str, BoxState] = {}
+    for b in found:
+        if paths.box_name(b.id) not in up:
+            out[b.id] = "stopped"
+            continue
+        gw = proxy_paths.gateway_name(b.exit) in up
+        try:
+            tun = not tunnel.needed(exits.load(b.exit)) or paths.tunnel_name(b.exit) in up
+        except exits.ExitError:
+            tun = paths.tunnel_name(b.exit) in up
+        out[b.id] = "running" if gw and tun else "gateway-down"
+    return out
+
+
 def vpn_silent(box: Box) -> bool:
     """A box on a VPN exit whose server is not answering right now: kiwi-proxy
     (0.18+) asks the tunnel itself, and the tunnel reconnects by itself once the

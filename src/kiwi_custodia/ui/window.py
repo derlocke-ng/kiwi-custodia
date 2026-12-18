@@ -82,6 +82,7 @@ class Window(Adw.ApplicationWindow):
         self._state: dict[str, str] = {}  # box id -> running | stopped | gateway-down
         self._silent: set[str] = set()  # running boxes whose VPN is not answering
         self._polling = False
+        self._closed = False
         self._relations: dict[str, object] = {}
         self._in_use: dict[str, list] = {}
         self._away: list = []
@@ -208,6 +209,7 @@ class Window(Adw.ApplicationWindow):
     # ------------------------------------------------------------------ list
 
     def _on_close_request(self, *_args) -> bool:
+        self._closed = True  # a poll still running answers into nothing
         remember_geometry(self)
         return False  # and close
 
@@ -242,22 +244,22 @@ class Window(Adw.ApplicationWindow):
         self._polling = True
 
         def work():
+            # The boxes once, their states from one podman query.
+            found = store.list_boxes()
             if not podman.available():
-                return {}, set()
-            found = {b.id: boxes.state(b) for b in store.list_boxes()}
-            silent = {
-                b.id
-                for b in store.list_boxes()
-                if found.get(b.id) == "running" and boxes.vpn_silent(b)
-            }
-            return found, silent
+                return found, {}, set()
+            state = boxes.states(found)
+            silent = {b.id for b in found if state.get(b.id) == "running" and boxes.vpn_silent(b)}
+            return found, state, silent
 
         def done(result) -> None:
             self._polling = False
-            state, silent = result
+            if self._closed:
+                return
+            found, state, silent = result
             if state != self._state or silent != self._silent:
                 self._state, self._silent = state, silent
-                for box in store.list_boxes():
+                for box in found:
                     if row := self._rows.get(box.id):
                         self._update_row(row, box)
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The window asks podman once per refresh** which boxes, gateways and
+  tunnels run (it was three or four commands per box), and reads the boxes
+  once instead of three times. A refresh that ends after the window closed
+  does nothing.
+
 - With kiwi-proxy 0.30, a box is not started into a gateway that is not ready
   (its resolver did not answer, say): `up` says why instead.
 - **The tunnel image is based on Alpine 3.25.** Alpine 3.21 is supported
