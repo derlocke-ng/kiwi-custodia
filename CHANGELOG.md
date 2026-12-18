@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - **Terminal-only boxes:** `kiwi-custodia new … --terminal-only`, `set
   --terminal-only` / `--desktop`, or **Desktop access** in the box's dialog.
