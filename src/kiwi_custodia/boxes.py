@@ -232,7 +232,7 @@ def exec_args(
 ) -> list[str]:
     """`podman exec` into a running box as the user, in a login shell: the whole
     command line for `enter` (no command) or `run` (a command)."""
-    sess = sess or session.current(gpu=box.gpu)
+    sess = sess or session.current(gpu=box.gpu, desktop=box.desktop_access)
     home = "/root" if user in ("root", "0") else home_in_box(sess)
     args = ["exec", "--interactive"]
     if tty:
@@ -333,7 +333,7 @@ def up(box: Box, *, timeout: float = 900.0) -> BoxUp:
             _let_go(box, ex.id, name)
             raise BoxError(f"could not pull {box.image}: {exc}") from exc
 
-    sess = session.current(gpu=box.gpu)
+    sess = session.current(gpu=box.gpu, desktop=box.desktop_access)
     notes += sess.notes
     resolv = tunnel.write_resolv_conf(ex)
     setup = image == box.image and bool(box.setup_script.strip())

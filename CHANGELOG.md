@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Terminal-only boxes:** `kiwi-custodia new … --terminal-only`, `set
+  --terminal-only` / `--desktop`, or **Desktop access** in the box's dialog.
+  Such a box gets no display, sound, session bus or GPU: its programs can't
+  reach the desktop's windows, clipboard, portals or keyring. Boxes made
+  before keep the desktop, and their record is unchanged.
+- `tools/notice-check.sh` checks that the notice bar is still kiwi-template's;
+  CI runs it. Workflow actions are pinned to commit SHAs.
+
 - **The window asks podman once per refresh** which boxes, gateways and
   tunnels run (it was three or four commands per box), and reads the boxes
   once instead of three times. A refresh that ends after the window closed

@@ -29,12 +29,21 @@ class Session:
         return "WAYLAND_DISPLAY" in self.env or "DISPLAY" in self.env
 
 
-def current(*, gpu: bool = True) -> Session:
+def current(*, gpu: bool = True, desktop: bool = True) -> Session:
+    """What of the session a box gets. `desktop` False: terminal only, nothing of
+    the desktop — no display, sound, session bus or GPU; the box's processes
+    cannot reach the desktop's windows, clipboard, portals or keyring."""
     uid, gid = os.getuid(), os.getgid()
     user = os.environ.get("USER") or _passwd_name(uid)
     inside = f"/run/user/{uid}"
     s = Session(uid=uid, gid=gid, user=user, runtime_dir=inside)
     s.env["XDG_RUNTIME_DIR"] = inside
+    if not desktop:
+        if Path("/etc/localtime").exists():
+            s.volumes.append(("/etc/localtime", "/etc/localtime", "ro"))
+        s.env.setdefault("TERM", os.environ.get("TERM", "xterm-256color"))
+        s.notes.append("terminal only: no display, sound, desktop bus or GPU in this box")
+        return s
     rt = os.environ.get("XDG_RUNTIME_DIR")
     host_rt = Path(rt) if rt else None
 

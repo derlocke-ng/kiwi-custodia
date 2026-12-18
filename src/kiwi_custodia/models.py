@@ -30,6 +30,9 @@ class Box(Strict):
     hostname: str | None = None  # the box's hostname; its name when None
     packages: list[str] = Field(default_factory=list)  # extra packages the init installs
     gpu: bool = True  # pass /dev/dri in, for hardware rendering
+    # The desktop's display, sound, session bus and GPU in the box, so its apps
+    # open on this desktop. False: terminal only, none of them (and no GPU).
+    desktop_access: bool = True
     shell: str | None = None  # the user's login shell in the box; bash when None and present
     desktop_entry: bool = False  # a terminal entry for the box in the app grid
     # The colour of the box's Custodia icon: a kiwi-icons colourway (ocean, ...),

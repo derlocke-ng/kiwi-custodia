@@ -213,6 +213,11 @@ def render_entry(box: Box, app: ExportedApp, icon: str) -> str:
 
 
 def export(box: Box, app_id: str) -> Path:
+    if not box.desktop_access:
+        raise AppError(
+            f"{box.name} is terminal only: its apps cannot open a window here "
+            f"(kiwi-custodia set {box.name} --desktop gives it the desktop)"
+        )
     app = find_app(box, app_id)
     icon = copy_icons(box, app.icon)
     path = entry_path(box, app.id)

@@ -115,6 +115,14 @@ the clipboard, use the desktop portals and talk to other programs on the
 session bus. What it cannot do is reach the network other than through its
 exit.
 
+**A terminal-only box gets none of that:** no display, no sound, no session
+bus and no GPU. Its programs cannot open windows, read the clipboard or reach
+the desktop's portals and keyring; only command-line programs work in it. Make
+one with `kiwi-custodia new NAME … --terminal-only`, or switch **Desktop
+access** off in the box's dialog. `kiwi-custodia set NAME --terminal-only` or
+`--desktop` changes an existing box; it applies when the box next starts. A
+box with apps in the app grid has to take them out first.
+
 A box is for using software through a tunnel. An identity that must not share
 traits of your hardware with your other identities, such as a browser
 fingerprint, is the job of

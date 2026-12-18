@@ -84,7 +84,7 @@ The same pages are on
 
 A box limits the network. It is not a sandbox that protects your desktop from
 the programs in it: like a distrobox container, a box gets your display and
-your session bus. See
+your session bus, unless you make it terminal only. See
 [What a box is not](docs/exits.md#what-a-box-is-not).
 
 ## License

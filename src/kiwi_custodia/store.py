@@ -45,6 +45,7 @@ def create(
     hostname: str | None = None,
     packages: list[str] | None = None,
     gpu: bool = True,
+    desktop_access: bool = True,
     image: str | None = None,
     shell: str | None = None,
 ) -> Box:
@@ -73,6 +74,7 @@ def create(
         hostname=hostname,
         packages=list(packages or []),
         gpu=gpu,
+        desktop_access=desktop_access,
         shell=shell or None,
     )
     from .icons import next_color
@@ -90,6 +92,8 @@ def save(box: Box) -> None:
     for optional in ("color", "icon"):
         if not data.get(optional):
             data.pop(optional, None)  # so an older Kiwi Custodia still reads the box
+    if data.get("desktop_access", True):
+        data.pop("desktop_access", None)  # the default: an older Kiwi Custodia still reads it
     _write_json(d / RECORD, json.dumps(data, indent=2))
 
 

@@ -36,7 +36,7 @@ def describe(box: Box) -> str:
         where = f"{ex.name} ({ex.endpoint.label})"
     except store.StoreError:
         where = f"exit {box.exit[:8]} (missing)"
-    return f"{d.title}, through {where}"
+    return f"{d.title}, through {where}" + ("" if box.desktop_access else ", terminal only")
 
 
 def box_dict(box: Box) -> dict:
@@ -87,6 +87,7 @@ def cmd_new(a: argparse.Namespace) -> int:
             hostname=a.hostname,
             packages=a.package or [],
             gpu=not a.no_gpu,
+            desktop_access=not a.terminal_only,
             image=a.image,
             shell=a.shell,
         )
@@ -245,6 +246,7 @@ def cmd_show(a: argparse.Namespace) -> int:
         "container",
         "hostname",
         "gpu",
+        "desktop_access",
         "packages",
         "exported",
         "desktop_entry",
@@ -294,6 +296,14 @@ def cmd_set(a: argparse.Namespace) -> int:
     if a.gpu is not None:
         box.gpu = a.gpu
         changed.append(f"gpu {'on' if a.gpu else 'off'}")
+    if a.desktop_access is not None and a.desktop_access != box.desktop_access:
+        if not a.desktop_access and box.exported:
+            return _fail(
+                f"{box.name} has apps in the app grid ({', '.join(box.exported)}); "
+                "take them out first (kiwi-custodia apps unexport)"
+            )
+        box.desktop_access = a.desktop_access
+        changed.append("desktop access" if a.desktop_access else "terminal only")
     for pkg in a.package or []:
         if pkg not in box.packages:
             box.packages.append(pkg)
@@ -324,7 +334,11 @@ def cmd_set(a: argparse.Namespace) -> int:
     box_snapshots.changed(box)
     _p(f"{box.name}: " + ", ".join(changed))
     if (
-        a.hostname is not None or a.gpu is not None or a.package or a.shell is not None
+        a.hostname is not None
+        or a.gpu is not None
+        or a.desktop_access is not None
+        or a.package
+        or a.shell is not None
     ) and was_running:
         _p("applies at the next start: kiwi-custodia stop && kiwi-custodia up")
     if a.setup_script:
@@ -555,6 +569,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--hostname")
     p.add_argument("--package", action="append", help="installed by the first start (repeatable)")
     p.add_argument("--no-gpu", action="store_true", help="do not pass /dev/dri in")
+    p.add_argument(
+        "--terminal-only",
+        action="store_true",
+        help="no display, sound, desktop bus or GPU in the box: command-line apps only",
+    )
     p.add_argument("--desktop-entry", action="store_true", help="a terminal entry in the app grid")
     p.add_argument("--no-start", action="store_true", help="create only")
     p.add_argument("--enter", action="store_true", help="open a shell in it once it is up")
@@ -607,6 +626,20 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_mutually_exclusive_group()
     g.add_argument("--gpu", dest="gpu", action="store_true", default=None)
     g.add_argument("--no-gpu", dest="gpu", action="store_false")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument(
+        "--desktop",
+        dest="desktop_access",
+        action="store_true",
+        default=None,
+        help="the desktop's display, sound, bus and GPU in the box (the default)",
+    )
+    g.add_argument(
+        "--terminal-only",
+        dest="desktop_access",
+        action="store_false",
+        help="none of them: command-line apps only",
+    )
     g = p.add_mutually_exclusive_group()
     g.add_argument("--desktop-entry", dest="desktop_entry", action="store_true", default=None)
     g.add_argument("--no-desktop-entry", dest="desktop_entry", action="store_false")

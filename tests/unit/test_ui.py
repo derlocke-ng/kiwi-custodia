@@ -96,3 +96,13 @@ def test_nothing_newer_says_nothing():
     fake.notice.say("old news")
     fake._tell_newer()
     assert not fake.notice.shown
+
+
+def test_the_box_dialog_offers_terminal_only(a_box):
+    from kiwi_custodia.ui.dialogs import BoxEditor
+
+    Adw.init()
+    ed = BoxEditor(a_box, lambda b: None)
+    assert ed.desktop_row.get_active() and ed.gpu_row.get_sensitive()
+    ed.desktop_row.set_active(False)
+    assert not ed.gpu_row.get_sensitive(), "terminal only passes no GPU in"

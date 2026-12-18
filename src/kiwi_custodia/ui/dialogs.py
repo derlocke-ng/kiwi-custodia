@@ -188,20 +188,30 @@ class BoxEditor(Adw.Dialog):
         self.exit_picker = ExitPicker(group, box.exit if box else (prefer.new_exit or None))
         page.add(group)
 
-        group = Adw.PreferencesGroup(title="Desktop", description="Its apps open here")
+        group = Adw.PreferencesGroup(title="Desktop")
         explain(
             group,
-            "The box gets the display, sound and the session bus, so its apps open on this "
-            "desktop. That is network custody, not a sandbox from the desktop.",
+            "With desktop access the box gets the display, sound and the session bus, so "
+            "its apps open on this desktop — and can see its windows, clipboard and "
+            "portals. That is network custody, not a sandbox from the desktop. Terminal "
+            "only gives it none of them: command-line apps only.",
             app=APP,
             anchor="what-it-is-not",
         )
+        self.desktop_row = Adw.SwitchRow(
+            title="Desktop access",
+            subtitle="Display, sound, desktop bus",
+            active=box.desktop_access if box else True,
+        )
+        self.desktop_row.connect("notify::active", lambda *_: self._desktop_changed())
+        group.add(self.desktop_row)
         self.gpu_row = Adw.SwitchRow(
             title="Hardware rendering",
             subtitle="Pass the GPU (/dev/dri) in",
             active=box.gpu if box else True,
         )
         group.add(self.gpu_row)
+        self.gpu_row.set_sensitive(self.desktop_row.get_active())
         self.entry_row = Adw.SwitchRow(
             title="Show in the app grid",
             subtitle="A terminal into the box, as an app",
@@ -384,6 +394,10 @@ class BoxEditor(Adw.Dialog):
         self.distro_note.set_subtitle(d.notes or "")
         self.distro_note.set_visible(True)
 
+    def _desktop_changed(self) -> None:
+        """No GPU without the desktop: terminal only passes nothing in."""
+        self.gpu_row.set_sensitive(self.desktop_row.get_active())
+
     def _fail(self, text: str) -> None:
         self.error.set_title(text)
         self.error.set_revealed(True)
@@ -399,8 +413,12 @@ class BoxEditor(Adw.Dialog):
             return
         packages = self.packages_row.get_text().split()
         hostname = self.hostname_row.get_text().strip() or None
+        desktop_access = self.desktop_row.get_active()
         gpu = self.gpu_row.get_active()
         entry = self.entry_row.get_active()
+        if self._box is not None and not desktop_access and self._box.exported:
+            self._fail("Take its apps out of the app grid first (Apps…)")
+            return
         key = list(distros.DISTROS)[self.distro_row.get_selected()]
         image = self.image_row.get_text().strip() or None
         shell = self.shell_row.get_text().strip() or None
@@ -420,6 +438,7 @@ class BoxEditor(Adw.Dialog):
                     hostname=hostname,
                     packages=packages,
                     gpu=gpu,
+                    desktop_access=desktop_access,
                     image=image,
                     shell=shell,
                 )
@@ -433,6 +452,7 @@ class BoxEditor(Adw.Dialog):
                 box.hostname = hostname
                 box.packages = packages
                 box.gpu = gpu
+                box.desktop_access = desktop_access
                 box.shell = shell
             box.desktop_entry = entry
             box.setup_script = script
