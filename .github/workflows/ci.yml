@@ -28,7 +28,11 @@ jobs:
   # The tunnel image, built from a clean cache: the pinned tun2socks download
   # and its checksum are what this checks.
   tunnel-image:
-    runs-on: ubuntu-latest
+    # x86-64 and 64-bit ARM: every image builds and runs on both.
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - run: podman build --no-cache -t kiwi-custodia/tunnel:ci -f containers/tunnel/Containerfile containers/tunnel

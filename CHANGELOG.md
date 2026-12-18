@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The tunnel image is built and tested on 64-bit ARM in CI as well.
+
 ## 0.9.0
 
 - **Terminal-only boxes:** `kiwi-custodia new … --terminal-only`, `set
