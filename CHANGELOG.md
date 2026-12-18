@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- With kiwi-proxy 0.30, a box is not started into a gateway that is not ready
+  (its resolver did not answer, say): `up` says why instead.
 - **The tunnel image is based on Alpine 3.25.** Alpine 3.21 is supported
   only on request since 1 November 2026. tun2socks and its pinned checksums
   are unchanged.

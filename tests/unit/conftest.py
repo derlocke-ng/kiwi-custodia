@@ -106,6 +106,7 @@ class FakePodman:
         m.setattr(podman, "container_ip", lambda n, net: None)
         m.setattr(podman, "exec_", self.exec_)
         m.setattr(podman, "_run", self._run)
+        m.setattr(podman, "state", self.state)
         # The gateway's plan would resolve and probe the upstream.
         m.setattr(
             gateway,
@@ -165,7 +166,22 @@ class FakePodman:
             )
         return rows
 
+    def state(self, name):
+        c = self.containers.get(name)
+        if c is None:
+            return "absent"
+        return "running" if c["running"] else "stopped"
+
     def exec_(self, name, args, timeout=60):
+        c = self.containers.get(name, {})
+        if (
+            args[:2] == ["cat", gateway.READY_FILE]
+            and c.get("labels", {}).get(proxy_paths.ROLE_LABEL) == "gateway"
+        ):
+            # kiwi-proxy reads its gateway's readiness: a gateway here is ready
+            # unless a test says otherwise.
+            ready = c.get("ready", "policy=default-drop\nlistener=on\ndns=up\nready=1\n")
+            return subprocess.CompletedProcess(args, 0, stdout=ready, stderr="")
         self.execs.append([name, *args])
         return self.exec_result
 

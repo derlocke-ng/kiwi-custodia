@@ -7,7 +7,8 @@ import subprocess
 
 import pytest
 from conftest import make_exit
-from kiwi_proxy import gateway
+from kiwi_proxy import gateway, podman
+from kiwi_proxy import paths as proxy_paths
 
 from kiwi_custodia import boxes, paths, store, tunnel
 
@@ -107,6 +108,29 @@ def test_on_a_vpn_exit_the_box_uses_the_tunnel_with_no_sidecar(
     box = paths.box_name(a_box.id)
     assert fake_podman.containers[box]["network"] == f"container:{up.gateway}"
     assert boxes.state(a_box) == "running"
+
+
+def test_a_gateway_whose_resolver_does_not_answer_starts_no_box(
+    a_box, an_exit, fake_podman, monkeypatch
+):
+    """kiwi-proxy says the gateway is not ready (its resolver did not answer):
+    the box is not started into it, and the failed gateway is not kept."""
+    start = fake_podman.start
+
+    def start_with_dead_resolver(spec, **k):
+        name = start(spec, **k)
+        if spec.labels.get(proxy_paths.ROLE_LABEL) == "gateway":
+            fake_podman.containers[spec.name]["ready"] = (
+                "policy=default-drop\nlistener=on\ndns=failed\n"
+            )
+        return name
+
+    monkeypatch.setattr(podman, "start", start_with_dead_resolver)
+    monkeypatch.setattr(gateway.time, "sleep", lambda s: None)
+    with pytest.raises(boxes.BoxError, match="resolver did not answer"):
+        boxes.up(a_box)
+    assert paths.box_name(a_box.id) not in fake_podman.containers
+    assert paths.gateway_name(an_exit.id) not in fake_podman.containers
 
 
 def test_up_is_idempotent(a_box, fake_podman):
