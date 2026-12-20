@@ -423,3 +423,37 @@ def test_a_box_whose_vpn_is_not_answering_is_told_by_kiwi_proxy(monkeypatch):
     assert boxes.vpn_silent(box) is False
     monkeypatch.setattr(exits, "load", lambda ref: (_ for _ in ()).throw(exits.ExitError("gone")))
     assert boxes.vpn_silent(box) is False  # never raises in a window's poll
+
+
+# ------------------------------------------------------ the box's system went away
+def test_a_box_whose_image_is_gone_does_not_start_as_a_fresh_one(a_box, fake_podman):
+    """podman system prune -a removes the image of every stopped box."""
+    boxes.up(a_box)
+    boxes.stop(a_box)
+    assert boxes.has_snapshot(a_box) and not boxes.system_gone(a_box)
+    fake_podman.images.discard(paths.box_image(a_box.id))
+    runs = len(fake_podman.runs)
+    with pytest.raises(boxes.SystemGone, match="no longer has its image") as err:
+        boxes.up(a_box)
+    assert "reset work" in str(err.value) and len(fake_podman.runs) == runs
+    assert not fake_podman.containers, "nor is its exit brought up for it"
+    boxes.reset(a_box)  # the user says: fresh
+    assert boxes.up(a_box).notes and not boxes.system_gone(a_box)
+
+
+def test_a_new_box_and_one_from_before_the_note_start_as_ever(a_box, fake_podman):
+    boxes.up(a_box)  # never stopped: no image yet, nothing to miss
+    boxes.stop(a_box)
+    boxes._system_mark(a_box).unlink()  # stopped by an older Kiwi Custodia
+    boxes.up(a_box)
+    assert boxes._system_mark(a_box).exists(), "noted from now on"
+
+
+def test_what_went_wrong_in_the_box_is_said_at_the_start(a_box, fake_podman, monkeypatch):
+    log = (
+        "kc-init: WARNING: could not install: nope (tried again at the next start)\n"
+        "kc-init: WARNING: the setup script ended with an error\nkc-init: ready — tester\n"
+    )
+    monkeypatch.setattr(boxes.podman, "logs", lambda n, tail=50: log)
+    notes = "; ".join(boxes.up(a_box).notes)
+    assert "could not install nope" in notes and "setup script ended with an error" in notes

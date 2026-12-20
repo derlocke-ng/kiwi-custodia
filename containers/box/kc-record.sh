@@ -14,6 +14,9 @@
 #                                  package's version
 #   kc-record local NAME...        a package installed from a file: its files
 #                                  ("file PATH") and what it requires ("req CAP")
+#   kc-record carried            what the box's last rebuild left to remember:
+#                                  "local NAME", "req CAP", "file PATH" of packages
+#                                  that came back as files, and "missing NAME"
 #
 #   KC_FAMILY   dnf | apt | pacman | zypper | apk | auto
 set -eu
@@ -123,10 +126,17 @@ local_package() {
     done
 }
 
+carried() {
+    state=/var/lib/kiwi-custodia
+    cat "$state/carried" 2>/dev/null || true
+    sort -u "$state/rebuild-missing" 2>/dev/null | sed 's/^/missing /' || true
+}
+
 case "${1:-}" in
   packages) packages ;;
+  carried) carried ;;
   files) files ;;
   local) shift; local_package "$@" ;;
   family) printf '%s\n' "$FAMILY" ;;
-  *) echo "usage: kc-record packages|files|local NAME...|family" >&2; exit 2 ;;
+  *) echo "usage: kc-record packages|files|local NAME...|carried|family" >&2; exit 2 ;;
 esac

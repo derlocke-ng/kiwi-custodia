@@ -127,3 +127,50 @@ def test_a_box_whose_exit_is_gone_gets_no_other_by_itself(a_box):
     assert ed.exit_picker.selected_id is None
     ed.exit_picker.row.set_selected(0)
     assert ed.exit_picker.selected_id == other.id
+
+
+@pytest.mark.parametrize("answer", ["restore", "fresh", "cancel"])
+def test_a_box_whose_system_is_gone_is_asked_about(a_box, monkeypatch, answer):
+    from kiwi_custodia import boxes
+    from kiwi_custodia import snapshots as box_snapshots
+    from kiwi_custodia.ui import window as w
+    from kiwi_custodia.ui import worker
+
+    if not box_snapshots.available():
+        pytest.skip("kiwi-proxy without snapshots")
+    Adw.init()
+    metas = [
+        types.SimpleNamespace(id="aside", created="2026-12-20T10:00:00+00:00", aside=True),
+        types.SimpleNamespace(id="s7", created="2026-12-19T10:00:00+00:00", aside=False),
+    ]
+    monkeypatch.setattr(box_snapshots.snap, "history", lambda kind, bid: metas)
+    monkeypatch.setattr(box_snapshots.snap, "when_text", lambda c: "yesterday 11:00")
+    monkeypatch.setattr(worker, "run", lambda work, done, failed=None: done(work()))
+    did, shown = [], []
+    monkeypatch.setattr(
+        box_snapshots, "restore", lambda b, sid: did.append(("restore", sid)) or a_box
+    )
+    monkeypatch.setattr(boxes, "reset", lambda b: did.append(("reset", b.name)))
+    monkeypatch.setattr(Adw.AlertDialog, "present", lambda self, parent: shown.append(self))
+    fake = types.SimpleNamespace(
+        _snapshots_changed=lambda: None,
+        _start_now=lambda b, then: did.append(("start", b.name)),
+        _alert=lambda *a: did.append(("alert", a)),
+    )
+    w.Window._ask_system_gone(fake, a_box)
+    (dialog,) = shown
+    assert a_box.name in dialog.get_heading() and "yesterday 11:00" in dialog.get_body()
+    assert did == [], "nothing before the answer"
+    dialog.emit("response", answer)
+    assert (
+        did
+        == {
+            "restore": [("restore", "s7"), ("start", a_box.name)],
+            "fresh": [("reset", a_box.name), ("start", a_box.name)],
+            "cancel": [],
+        }[answer]
+    )
+
+    metas.clear()
+    w.Window._ask_system_gone(fake, a_box)
+    assert not shown[-1].has_response("restore") and shown[-1].has_response("fresh")

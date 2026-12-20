@@ -73,7 +73,8 @@ for each package manager is in
 [kc-init.sh](https://github.com/derlocke-ng/kiwi-custodia/blob/main/containers/box/kc-init.sh).
 It also installs the packages you named with `--package`. This takes as long
 as the distribution's mirrors take, through the exit. If a package does not
-install, the box still comes up, and its log says so (**Logs** in the app).
+install, the box still comes up and names it, and the next start tries it
+again.
 
 ## What is in a box
 
@@ -164,6 +165,23 @@ kiwi-custodia reset work
 are removed; its home stays. The next start installs the baseline again, then
 the box's packages, and runs its setup script. `reset` asks before it does
 this; `--yes` does not ask.
+
+## A box whose system is gone
+
+What is installed in a stopped box is kept only in its podman image, and no
+container uses that image. `podman system prune -a` therefore deletes it. Its
+home is a folder on your disk and stays.
+
+kiwi-custodia does not start such a box as an empty one. It says what is
+missing, and you choose:
+
+- **The snapshot.** With [snapshots](snapshots.md), `kiwi-custodia snapshot
+  history work` lists them and `kiwi-custodia snapshot restore work --id ID`
+  puts one back. Its home goes back to that time too; the home of now is kept
+  as a snapshot first when it changed since.
+- **A fresh start.** `kiwi-custodia reset work`, then start it.
+
+In the app, starting the box offers both.
 
 ## Delete a box
 

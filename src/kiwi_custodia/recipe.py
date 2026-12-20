@@ -202,6 +202,26 @@ def _packages(image: str, family: str) -> dict[str, str]:
     return found
 
 
+def carried_text(rec: Recording) -> str:
+    """For a rebuilt box: what its package database will not know, and a later
+    recording of it must still find. Packages that were installed from files come back
+    as their files; those outside KEEP_PREFIXES are seen nowhere else."""
+    lines = [f"local {n}" for n in rec.local] + [f"req {r}" for r in rec.requires]
+    lines += [f"file {f}" for f in rec.files if not f.startswith(KEEP_PREFIXES)]
+    return "".join(line + "\n" for line in lines)
+
+
+def _carried(image: str, family: str) -> dict[str, list[str]]:
+    """What the box's last rebuild left to remember: "local", "req" and "file" as in
+    carried_text, and "missing", the packages it could not install so far."""
+    found: dict[str, list[str]] = {"local": [], "req": [], "file": [], "missing": []}
+    for line in _in_image(image, family, ["/run/kc-record", "carried"]).stdout.splitlines():
+        kind, _, value = line.partition(" ")
+        if kind in found and value:
+            found[kind].append(value)
+    return found
+
+
 def candidates(diff: dict) -> list[str]:
     """Of an image diff, the paths a snapshot may need to carry."""
     out = []
@@ -247,19 +267,23 @@ def record(box: Box, image: str) -> Recording:
         if name in skip:
             continue
         (rec.local if source == "@local" else rec.packages).append(name)
+    carried = _carried(image, family)
+    rec.packages = sorted({*rec.packages, *(n for n in carried["missing"] if n not in now)})
 
     files: list[str] = []
+    cands: list[str] = []
     if have_base:
         proc = podman._run(["diff", "--format", "json", image, box.image], check=False, timeout=600)
         if proc.returncode == 0 and proc.stdout.strip():
             cands = candidates(json.loads(proc.stdout))
-            if cands:
-                out = _in_image(
-                    image, family, ["/run/kc-record", "files"], stdin="\n".join(cands) + "\n"
-                ).stdout
-                files = [ln[5:] for ln in out.splitlines() if ln.startswith("keep ")]
         else:
             rec.notes.append("could not compare the box with its base image; no system files")
+    cands = sorted({*cands, *carried["file"]})
+    if cands:
+        out = _in_image(
+            image, family, ["/run/kc-record", "files"], stdin="\n".join(cands) + "\n"
+        ).stdout
+        files = [ln[5:] for ln in out.splitlines() if ln.startswith("keep ")]
     if rec.local:
         out = _in_image(image, family, ["/run/kc-record", "local", *rec.local]).stdout
         for line in out.splitlines():
@@ -268,6 +292,9 @@ def record(box: Box, image: str) -> Recording:
                 files.append(value)
             elif kind == "req" and value:
                 rec.requires.append(value)
+    if set(files) & set(carried["file"]):  # still there, and no package's own by now
+        rec.local += [n for n in carried["local"] if n not in now]
+        rec.requires += carried["req"]
     rec.requires = sorted(set(rec.requires))
     rec.files = sorted(set(files))
     rec.repo_files = repo_files(family, rec.files)

@@ -105,9 +105,12 @@ is POSIX sh, so it also runs on busybox. At every start it:
 
 1. finds the package manager when the image is a custom one; at the first
    start, installs the baseline and the box's packages, and at later starts
-   only the packages added since;
-2. for a restored box, rebuilds the system once from `/run/kc-rebuild`;
-3. runs the setup script once, when one is mounted;
+   only the packages added since and the ones that did not install. When
+   nothing of the baseline installs, the next start tries all of it again;
+2. for a restored box, rebuilds the system once from `/run/kc-rebuild`. An
+   archive that does not read ends the start with an error;
+3. runs the setup script once, when one is mounted. One that fails is
+   reported and not run again;
 4. creates your user with your uid and gid, gives it passwordless `sudo`,
    and writes `/etc/profile.d/kiwi-custodia.sh` and
    `/usr/local/bin/kc-shell`, which starts your login shell; `enter` and `run`
@@ -177,7 +180,9 @@ runs in throwaway containers of that image and of the base image, with
 3. `kc-record files` keeps the candidates no package owns and the ones changed
    from their package (`rpm -V`, `dpkg --verify`, `pacman -Qkk`, `apk audit`).
 4. `kc-record local` gives the files and, on rpm systems, the requirements of
-   a package installed from a file.
+   a package installed from a file. In a restored box that package is only
+   files, which no package database knows; `kc-record carried` gives the list
+   kc-init kept of them, and the packages the rebuild could not install.
 5. The kept files are read out as a tar, the repository files among them
    listed apart.
 
@@ -192,6 +197,10 @@ not install are listed in `/var/lib/kiwi-custodia/rebuild-missing`, which the
 image keeps, and tried again at every start until they install. Exported apps
 are exported again once the box is up; the first stop commits the result, and
 the rebuild folder goes.
+
+**A missing image**: `boxes/<id>/system` marks a box that has an image of its
+own. When the mark is there and the image, a container and a pending rebuild
+are not, `up` raises `SystemGone`, and no snapshot is taken.
 
 ## Decisions
 

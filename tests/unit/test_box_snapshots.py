@@ -109,6 +109,7 @@ class FakeImages:
 
     def __init__(self, monkeypatch, fake_podman):
         self.calls: list[tuple[str, list[str], str | None]] = []
+        self.carried = ""
         self.packages = {
             "BASE": "bash -\ncoreutils -\n",
             "BOX": "bash -\ncoreutils -\nsudo -\ncowsay fedora\nclaude-desktop claude\n"
@@ -152,6 +153,8 @@ class FakeImages:
             out = "".join(f"keep {p}\n" for p in stdin.split() if p in self.keep)
         elif args[:2] == ["/run/kc-record", "local"]:
             out = "file /usr/bin/mytool\nfile /usr/share/mytool/data\nreq libfoo.so.1\nreq bash\n"
+        elif args[:2] == ["/run/kc-record", "carried"]:
+            out = self.carried if which == "BOX" else ""
         elif args[:1] == ["-c"]:  # tar of the recorded files
             buf = io.BytesIO()
             with tarfile.open(fileobj=buf, mode="w") as tar:
@@ -606,3 +609,55 @@ def test_a_crafted_box_is_refused_whole(
     with pytest.raises(kc.RestoreError, match=says):
         kc.restore(box.id, meta.id)
     assert _state(box.id) == before
+
+
+@needs_snapshots
+def test_a_box_whose_system_is_gone_comes_back_from_its_snapshot(
+    tmp_path, monkeypatch, fast, fake_podman, images, a_session
+):
+    device(tmp_path, monkeypatch, "lime")
+    kc.snap.setup(tmp_path / "shared", PASS)
+    box, _ex = a_used_box(fake_podman)
+    boxes._note_system(box)
+    meta = kc.take(box)
+    (paths.box_home(box.id) / "later.txt").write_text("after the snapshot")
+    kc.started(box)
+    fake_podman.images.discard(paths.box_image(box.id))
+    with pytest.raises(boxes.SystemGone):
+        boxes.up(box)
+    with pytest.raises(recipe.RecipeError, match="a snapshot would be without it"):
+        kc.take(box)
+    assert "no snapshot taken" in kc.after_stop(box)
+    assert kc.snap.history("box", box.id)[0].id == meta.id, "still the newest"
+    restored = kc.restore(box.id, meta.id)
+    assert boxes.rebuild_pending(restored) and not boxes.system_gone(restored)
+    assert any(m.aside for m in kc.snap.history("box", box.id)), "the home of now is kept"
+
+
+def test_a_package_from_a_file_survives_every_next_snapshot(a_box, fake_podman, images):
+    """Restored, it is files and no package; the snapshot after that lost it."""
+    fake_podman.images.add(a_box.image)
+    first = recipe.record(a_box, paths.box_image(a_box.id))
+    assert first.local == ["mytool"]
+
+    # the box rebuilt from it: no package database knows mytool
+    images.packages["BOX"] = images.packages["BOX"].replace("mytool @local\n", "")
+    images.carried = recipe.carried_text(first)
+    assert "file /etc/bashrc" not in images.carried, "found by itself"
+    images.keep |= {"/usr/bin/mytool", "/usr/share/mytool/data"}
+    second = recipe.record(a_box, paths.box_image(a_box.id))
+    assert (second.local, second.requires) == (first.local, first.requires)
+    assert second.files == first.files
+    assert recipe.carried_text(second) == images.carried, "and the one after that"
+
+    # removed by hand, or installed from a repository since: no longer carried
+    images.keep -= {"/usr/bin/mytool", "/usr/share/mytool/data"}
+    third = recipe.record(a_box, paths.box_image(a_box.id))
+    assert third.local == [] and "/usr/bin/mytool" not in third.files
+
+
+def test_a_package_the_rebuild_could_not_install_stays_in_the_snapshots(a_box, fake_podman, images):
+    fake_podman.images.add(a_box.image)
+    images.carried = "missing lazygit\nmissing cowsay\n"
+    rec = recipe.record(a_box, paths.box_image(a_box.id))
+    assert "lazygit" in rec.packages and rec.packages.count("cowsay") == 1

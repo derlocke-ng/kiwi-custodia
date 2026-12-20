@@ -85,32 +85,62 @@ pkg_install() {
     esac
 }
 
+# Installs what it is given, all at once; when that fails, one by one, so a package
+# that does not exist takes no other with it. What did not install is in $failed.
+# Three in a row that fail end it: the exit is not carrying traffic, and each try
+# would wait for its timeouts.
+install_each() {
+    failed=""
+    [ "$#" -gt 0 ] || return 0
+    if pkg_install "$@" >/dev/null 2>&1; then return 0; fi
+    in_a_row=0
+    for pkg in "$@"; do
+        if [ "$in_a_row" -lt 3 ] && pkg_install "$pkg" >/dev/null 2>&1; then
+            in_a_row=0
+        else
+            failed="$failed $pkg"
+            in_a_row=$((in_a_row + 1))
+        fi
+    done
+}
+
+# The extra packages of the box that are not in it yet. Only what did install is
+# written down, so the next start tries the others again.
 DONE_PKGS=/var/lib/kiwi-custodia/packages
-if [ ! -e "$STAMP" ]; then
-    log "first start: installing the $KC_FAMILY baseline${KC_PACKAGES:+ and: $KC_PACKAGES}"
-    # shellcheck disable=SC2046
-    if pkg_install $(baseline) ${KC_PACKAGES:-}; then
-        log "packages installed"
-    else
-        log "WARNING: some packages did not install; the box works, apps may want them"
-    fi
-    mkdir -p "$(dirname "$STAMP")"
-    date -u +%Y-%m-%dT%H:%M:%SZ > "$STAMP"
-    printf '%s\n' ${KC_PACKAGES:-} > "$DONE_PKGS"
-else
-    # A box kept across recreates (its snapshot) installs only what was added
-    # to it since — `set --package` — not the baseline again.
+install_wanted() {
     missing=""
     for pkg in ${KC_PACKAGES:-}; do
-        grep -qx "$pkg" "$DONE_PKGS" 2>/dev/null || missing="$missing $pkg"
+        grep -qxF "$pkg" "$DONE_PKGS" 2>/dev/null || missing="$missing $pkg"
     done
-    if [ -n "$missing" ]; then
-        log "installing what was added:$missing"
-        # shellcheck disable=SC2086
-        pkg_install $missing && printf '%s\n' $missing >> "$DONE_PKGS" \
-            || log "WARNING: some of$missing did not install"
+    [ -n "$missing" ] || return 0
+    log "installing the box's packages:$missing"
+    # shellcheck disable=SC2086
+    install_each $missing
+    mkdir -p "$(dirname "$DONE_PKGS")"
+    for pkg in $missing; do
+        case " $failed " in *" $pkg "*) ;; *) printf '%s\n' "$pkg" >> "$DONE_PKGS" ;; esac
+    done
+    [ -z "$failed" ] || log "WARNING: could not install:$failed (tried again at the next start)"
+}
+
+if [ ! -e "$STAMP" ]; then
+    log "first start: installing the $KC_FAMILY baseline"
+    # shellcheck disable=SC2046
+    set -- $(baseline)
+    install_each "$@"
+    # shellcheck disable=SC2086
+    if [ "$(set -- $failed; echo $#)" -eq "$#" ]; then
+        # None of it: not a package missing in this distribution, but no network.
+        log "WARNING: the baseline did not install, no package came through the exit; tried again at the next start"
+    else
+        [ -z "$failed" ] && log "packages installed" \
+            || log "WARNING: not in the baseline of this image:$failed; the box works, apps may want them"
+        mkdir -p "$(dirname "$STAMP")"
+        date -u +%Y-%m-%dT%H:%M:%SZ > "$STAMP"
     fi
+    set --
 fi
+install_wanted
 
 # ------------------------------------------------------------------ rebuild
 # A box restored from a snapshot on another device starts from its base image;
@@ -122,14 +152,13 @@ REBUILT=/var/lib/kiwi-custodia/rebuilt
 # packages a rebuild could not install (a mirror down, the exit slow): tried
 # again at every start until they install; the box's image keeps the list
 MISSING=/var/lib/kiwi-custodia/rebuild-missing
+# what came back as files of a package installed from a file: no package database
+# knows it here, so the next snapshot reads it from this list (kc-record carried)
+CARRIED=/var/lib/kiwi-custodia/carried
 REBUILT_NOW=0
 
 install_list() {
-    # all at once; when that fails, one by one, naming the ones that would not
-    [ "$#" -gt 0 ] || return 0
-    if pkg_install "$@" >/dev/null 2>&1; then return 0; fi
-    failed=""
-    for pkg in "$@"; do pkg_install "$pkg" >/dev/null 2>&1 || failed="$failed $pkg"; done
+    install_each "$@"
     if [ -n "$failed" ]; then
         log "WARNING: could not install:$failed (tried again at the next start)"
         mkdir -p "$(dirname "$MISSING")"
@@ -143,6 +172,10 @@ rebuild() {
     id="$(cat "$REBUILD/id")"
     [ "$(cat "$REBUILT" 2>/dev/null)" = "$id" ] && return 0
     log "rebuilding from a snapshot: repositories, packages, files"
+    if [ -f "$REBUILD/files.tar" ] && ! tar -tf "$REBUILD/files.tar" >/dev/null 2>&1; then
+        # Not "rebuilt": a box without its files would be kept as the box from now on.
+        die "the files in the snapshot do not read; nothing was rebuilt. Restore another snapshot of this box"
+    fi
     rm -f "$MISSING"
     if [ -s "$REBUILD/repo-files.txt" ] && [ -f "$REBUILD/files.tar" ]; then
         tar -xpf "$REBUILD/files.tar" -C / -T "$REBUILD/repo-files.txt" 2>/dev/null \
@@ -166,6 +199,8 @@ rebuild() {
         log "system files put back: $(tar -tf "$REBUILD/files.tar" 2>/dev/null | wc -l)"
     fi
     mkdir -p "$(dirname "$REBUILT")"
+    rm -f "$CARRIED"
+    if [ -f "$REBUILD/carried.txt" ]; then cp "$REBUILD/carried.txt" "$CARRIED"; fi
     printf '%s\n' "$id" > "$REBUILT"
     REBUILT_NOW=1
     log "rebuilt"
@@ -192,6 +227,7 @@ SETUP=/run/kc-setup.sh
 SETUP_DONE=/var/lib/kiwi-custodia/setup-done
 if [ -s "$SETUP" ] && [ ! -e "$SETUP_DONE" ]; then
     log "running the box's setup script"
+    # Not run again by itself when it fails: part of it may have worked.
     sh "$SETUP" || log "WARNING: the setup script ended with an error"
     mkdir -p "$(dirname "$SETUP_DONE")"
     date -u +%Y-%m-%dT%H:%M:%SZ > "$SETUP_DONE"

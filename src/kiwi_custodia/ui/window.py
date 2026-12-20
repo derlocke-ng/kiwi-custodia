@@ -585,9 +585,61 @@ class Window(Adw.ApplicationWindow):
         def failed(exc: Exception) -> None:
             self._busy.discard(box.id)
             self.refresh()
+            if isinstance(exc, boxes.SystemGone):
+                self._ask_system_gone(box, then)
+                return
             self._alert(f"Could not start {box.name}", str(exc))
 
         worker.run(lambda: boxes.up(box), done, failed)
+
+    def _ask_system_gone(self, box: Box, then=None) -> None:
+        """What was installed in the box was removed from podman: put it back from the
+        box's newest snapshot, or start with a fresh one. Never by itself."""
+
+        def newest():
+            if not box_snapshots.available():
+                return None
+            with contextlib.suppress(Exception):  # not set up, locked, not mounted
+                own = [m for m in box_snapshots.snap.history(box_snapshots.KIND, box.id)]
+                return next((m for m in own if not m.aside), None)
+            return None
+
+        def ask(meta) -> None:
+            body = (
+                "Podman no longer has its image; a clean-up removes it, for one. Its home is "
+                "untouched."
+            )
+            dialog = Adw.AlertDialog(heading=f"What was installed in {box.name} is gone", body=body)
+            dialog.add_response("cancel", "Cancel")
+            dialog.add_response("fresh", "Start Fresh")
+            if meta is not None:
+                when = box_snapshots.snap.when_text(meta.created)
+                dialog.set_body(
+                    f"{body}\n\nIts snapshot from {when} can put the packages, the files and the "
+                    "home of that time back. If the home changed since, it is kept as a snapshot."
+                )
+                dialog.add_response("restore", "Use the Snapshot")
+                dialog.set_response_appearance("restore", Adw.ResponseAppearance.SUGGESTED)
+            dialog.set_close_response("cancel")
+
+            def on_response(_d, response: str) -> None:
+                if response == "fresh":
+                    worker.run(
+                        lambda: boxes.reset(box),
+                        lambda _r: self._start_now(box, then),
+                        lambda exc: self._alert(f"Could not reset {box.name}", str(exc)),
+                    )
+                elif response == "restore":
+                    worker.run(
+                        lambda: box_snapshots.restore(box.id, meta.id),
+                        lambda b: (self._snapshots_changed(), self._start_now(b, then)),
+                        lambda exc: self._alert(f"Could not restore {box.name}", str(exc)),
+                    )
+
+            dialog.connect("response", on_response)
+            dialog.present(self)
+
+        worker.run(newest, ask, lambda _exc: ask(None))
 
     def _stop(self, box: Box) -> None:
         self._busy.add(box.id)

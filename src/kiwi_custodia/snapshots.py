@@ -182,6 +182,12 @@ def take(box: Box, *, aside: bool = False, supersede=None):
     _require()
     if boxes.running(box):
         boxes.snapshot(box)
+    if boxes.system_gone(box) and not aside:
+        # It would be the newest one, with no package in it, here and on every device.
+        raise recipe.RecipeError(
+            f"what was installed in {box.name} is gone from this device, and a snapshot would "
+            "be without it; restore the box or reset it first"
+        )
     rec = None
     files_tar = None
     files_size = 0
@@ -306,6 +312,7 @@ def _write_rebuild(box: Box, system: Path, sid: str, target: Path) -> None:
         (target / "requires.txt").write_text(
             "\n".join(rec.requires) + ("\n" if rec.requires else "")
         )
+        (target / "carried.txt").write_text(recipe.carried_text(rec))
         (target / "repo-files.txt").write_text(
             "\n".join(rec.repo_files) + ("\n" if rec.repo_files else "")
         )

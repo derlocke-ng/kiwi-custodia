@@ -42,6 +42,12 @@ class BoxError(RuntimeError):
     pass
 
 
+class SystemGone(BoxError):
+    """What was installed in the box is no longer on this device: its image was
+    removed by something else (podman system prune -a, for one). A start would make a
+    fresh box and call it this one."""
+
+
 @dataclass
 class BoxUp:
     box: Box
@@ -233,11 +239,36 @@ def snapshot(box: Box) -> bool:
         raise BoxError(f"could not keep the box's contents: {proc.stderr.strip()}")
     if not podman.image_exists(image):
         raise BoxError(f"podman commit returned but {image} is not there; the box is left running")
+    _note_system(box)
     return True
 
 
+def _system_mark(box: Box) -> Path:
+    return paths.box_dir(box.id) / "system"
+
+
+def _note_system(box: Box) -> None:
+    """The box has an image of its own, and from now on it is expected to be there."""
+    mark = _system_mark(box)
+    if not mark.exists() and mark.parent.is_dir():
+        with contextlib.suppress(OSError):
+            mark.write_text("the box's system is in its podman image\n")
+
+
+def system_gone(box: Box) -> bool:
+    """The box had an image of its own, and nothing here holds its system now."""
+    return (
+        _system_mark(box).exists()
+        and not has_snapshot(box)
+        and not rebuild_pending(box)
+        and not podman.exists(paths.box_name(box.id))
+    )
+
+
 def forget_snapshot(box: Box) -> None:
+    """Remove the box's image, meant: a reset, a delete, a restore."""
     podman._run(["rmi", "-f", paths.box_image(box.id)], check=False)
+    _system_mark(box).unlink(missing_ok=True)
 
 
 def exec_args(
@@ -321,6 +352,14 @@ def up(box: Box, *, timeout: float = 900.0) -> BoxUp:
         raise BoxError("podman not found")
     name = paths.box_name(box.id)
     drop_old_system(box)
+    if system_gone(box):
+        raise SystemGone(
+            f"what was installed in {box.name} is gone from this device: podman no longer has "
+            "its image (podman system prune -a removes it, for one). Its home is untouched.\n"
+            f"  put it back:  kiwi-custodia snapshot history {box.name}, then "
+            f"kiwi-custodia snapshot restore {box.name} --id ID --yes\n"
+            f"  start afresh: kiwi-custodia reset {box.name}"
+        )
     ex, gw = gateway_up(box)
     notes = list(gw.notes)
     try:
@@ -338,6 +377,7 @@ def up(box: Box, *, timeout: float = 900.0) -> BoxUp:
     image = box.image
     rebuild = False
     if has_snapshot(box):
+        _note_system(box)  # one from before the note was kept
         image = paths.box_image(box.id)  # the box as it was when last stopped
         notes.append("from its snapshot: what was installed is still there")
     elif rebuild_pending(box):
@@ -376,8 +416,17 @@ def up(box: Box, *, timeout: float = 900.0) -> BoxUp:
             _let_go(box, ex.id, name)
             raise BoxError(f"box exited during start:\n{logs}")
         notes.append("the box did not report ready in time; its init may still be installing")
-    elif missing := _could_not_install(podman.logs(name, tail=200)):
-        notes.append(f"could not install {', '.join(missing)}; tried again at the next start")
+    else:
+        logs = podman.logs(name, tail=200)
+        if missing := _could_not_install(logs):
+            notes.append(f"could not install {', '.join(missing)}; tried again at the next start")
+        if "WARNING: the baseline did not install" in logs:
+            notes.append("its basic packages did not install; tried again at the next start")
+        if "WARNING: the setup script ended with an error" in logs:
+            notes.append(
+                f"its setup script ended with an error (podman logs {name}); it is not run "
+                "again by itself"
+            )
     store.save(box)
     from . import snapshots as box_snapshots  # late: it imports this module
 
@@ -597,6 +646,9 @@ def repair() -> list[str]:
     except ImportError:  # kiwi-proxy older than 0.8.2
         return []
     known = {b.id: b for b in store.list_boxes()}
+    for box in known.values():
+        if not _system_mark(box).exists() and has_snapshot(box):
+            _note_system(box)
     notes = []
     removed = 0
     for c in storage.leftovers("kiwi-custodia"):

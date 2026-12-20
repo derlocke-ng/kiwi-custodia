@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **A box whose system is gone no longer starts as an empty one.** What you install in
+  a box is kept in a podman image, and `podman system prune -a` deletes it. The
+  start now stops and offers the box's snapshot, or a fresh start. No snapshot is
+  taken of the box in that state.
+- **Software installed from a downloaded file survives every snapshot.** It came
+  back on the first restore, but the next snapshot of the restored box left it
+  out. The same went for a package that could not be installed at the restore.
+- **What did not install is tried again at the next start.** The baseline and the
+  box's packages counted as installed even when the exit was down.
+- A restore whose files do not read ends with an error. It counted as done.
+- `up` says when the setup script ended with an error.
+
 ## 0.10.0
 
 - **An exported app's icon stays in the icon folder.** The box says where its icon is;
