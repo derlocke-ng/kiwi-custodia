@@ -81,7 +81,7 @@ exit in kiwi-proxy.
 | The exit's DNS mode | A box resolves names at |
 |---|---|
 | `resolver` (the default) | The gateway's own resolver at 127.0.0.2, which sends its queries through the exit and blocks advertising domains; see [kiwi-proxy's DNS page](https://kiwi-network.eu/docs/clients/kiwi-proxy/dns/). |
-| `remote`, for Tor | A small resolver in the tunnel container at 127.0.0.3, which sends each query over TCP through the exit to a public resolver (1.1.1.1). |
+| `remote`, for Tor | A small resolver in the tunnel container at 127.0.0.3, which sends each query over TCP through the exit to a public resolver (1.1.1.1). It works on at most 64 questions over UDP and 64 over TCP at a time and drops the rest, which programs ask again. |
 
 ## Boxes on the same exit
 

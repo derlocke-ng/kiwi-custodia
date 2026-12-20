@@ -20,8 +20,40 @@ import socket
 import struct
 import sys
 import threading
+import time
 
 TIMEOUT = 8.0
+# Every box on the exit shares this process. A fixed number of queries at a time, UDP
+# and TCP apart: what is beyond it is dropped (a resolver asks again), so a program
+# that floods it slows names down and cannot use up the threads, which ended the
+# tunnel for everyone.
+WORKERS = 64
+QUERY_SECONDS = 2.0  # for a TCP client to send its question once connected
+
+
+class Slots:
+    """At most `n` jobs at a time, each on a thread of its own."""
+
+    def __init__(self, n: int) -> None:
+        self._free = threading.BoundedSemaphore(n)
+
+    def start(self, job, *args) -> bool:
+        """False: none free, or no thread to be had; the job was not started."""
+        if not self._free.acquire(blocking=False):
+            return False
+
+        def run() -> None:
+            try:
+                job(*args)
+            finally:
+                self._free.release()
+
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except (RuntimeError, MemoryError):
+            self._free.release()
+            return False
+        return True
 
 
 def socks5_connect(socks: tuple[str, int], dest: tuple[str, int]) -> socket.socket:
@@ -53,9 +85,11 @@ def socks5_connect(socks: tuple[str, int], dest: tuple[str, int]) -> socket.sock
         raise
 
 
-def _recv(s: socket.socket, n: int) -> bytes:
+def _recv(s: socket.socket, n: int, until: float | None = None) -> bytes:
     buf = b""
     while len(buf) < n:
+        if until is not None and time.monotonic() > until:
+            raise OSError("too slow")  # a byte now and then would hold its slot
         chunk = s.recv(n - len(buf))
         if not chunk:
             raise OSError("connection closed")
@@ -104,9 +138,13 @@ def serve_udp(
             with contextlib.suppress(OSError):
                 sock.sendto(reply, client)
 
+    slots = Slots(WORKERS)
     while True:
-        query, client = sock.recvfrom(4096)
-        threading.Thread(target=answer, args=(query, client), daemon=True).start()
+        try:
+            query, client = sock.recvfrom(4096)
+        except OSError:
+            continue  # an answer the client no longer waited for
+        slots.start(answer, query, client)
 
 
 def _edns(query: bytes) -> bool:
@@ -124,10 +162,11 @@ def serve_tcp(
 
     def answer(conn: socket.socket) -> None:
         with conn:
-            conn.settimeout(TIMEOUT)
+            conn.settimeout(QUERY_SECONDS)
             try:
                 (length,) = struct.unpack("!H", _recv(conn, 2))
-                query = _recv(conn, length)
+                query = _recv(conn, length, time.monotonic() + QUERY_SECONDS)
+                conn.settimeout(TIMEOUT)
                 try:
                     reply = resolve(query, socks, upstream)
                 except Exception as exc:  # noqa: BLE001
@@ -138,9 +177,15 @@ def serve_tcp(
             except OSError:
                 pass
 
+    slots = Slots(WORKERS)
     while True:
-        conn, _ = srv.accept()
-        threading.Thread(target=answer, args=(conn,), daemon=True).start()
+        try:
+            conn, _ = srv.accept()
+        except OSError:  # no file descriptor to be had, or a client that gave up
+            time.sleep(0.05)
+            continue
+        if not slots.start(answer, conn):
+            conn.close()
 
 
 def hostport(text: str, default_port: int) -> tuple[str, int]:

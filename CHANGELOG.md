@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A program in one box can no longer take the network from the others.** Flooding
+  the small DNS resolver of a Tor exit ended the tunnel for every box on it. It now
+  answers a fixed number of questions at a time, and is started again should it
+  stop. Run `kiwi-custodia setup` once to build the new tunnel image.
+
+
 ## 0.11.0
 
 - **A box whose system is gone no longer starts as an empty one.** What you install in

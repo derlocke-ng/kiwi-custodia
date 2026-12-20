@@ -94,11 +94,14 @@ ip -4 route replace default dev "$KC_TUN"
 
 # ------------------------------------------------------------------ DNS stub
 STUB_PID=""
-if [ "$KC_DNS_MODE" = remote ]; then
-    log "dns: stub on $KC_DNS_STUB:53, queries over TCP to $KC_DNS_UPSTREAM through the exit"
+start_stub() {
     python3 /usr/local/bin/kc-dnsstub --listen "$KC_DNS_STUB" --socks "$KC_SOCKS" \
         --upstream "$KC_DNS_UPSTREAM" &
     STUB_PID=$!
+}
+if [ "$KC_DNS_MODE" = remote ]; then
+    log "dns: stub on $KC_DNS_STUB:53, queries over TCP to $KC_DNS_UPSTREAM through the exit"
+    start_stub
     for _ in $(seq 1 30); do
         kill -0 "$STUB_PID" 2>/dev/null || die "dns stub exited during startup"
         if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(0.2); s.connect(('$KC_DNS_STUB',53))" 2>/dev/null; then break; fi
@@ -121,6 +124,8 @@ while true; do
     sleep 5
     kill -0 "$T2S_PID" 2>/dev/null || die "tun2socks died"
     if [ -n "$STUB_PID" ]; then
-        kill -0 "$STUB_PID" 2>/dev/null || die "dns stub died"
+        # Without it names do not resolve, and nothing leaves by another way: no
+        # reason to take the route from every box on the exit.
+        kill -0 "$STUB_PID" 2>/dev/null || { log "dns stub died; started again"; start_stub; }
     fi
 done
