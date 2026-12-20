@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - **A program in one box can no longer take the network from the others.** Flooding
   the small DNS resolver of a Tor exit ended the tunnel for every box on it. It now
