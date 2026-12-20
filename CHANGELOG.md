@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **A box whose system is gone no longer starts as an empty one.** What you install in
   a box is kept in a podman image, and `podman system prune -a` deletes it. The
