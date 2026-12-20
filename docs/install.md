@@ -148,7 +148,7 @@ kiwi uninstall kiwi-custodia            # or: ./install.sh uninstall
 kiwi uninstall kiwi-custodia --purge    # or: ./install.sh uninstall --purge
 ```
 
-An uninstall first stops every box. Each box is kept in its own image as it
+An uninstall first stops every box, and removes nothing while one still runs. Each box is kept in its own image as it
 stops. The uninstall then removes the program, the commands, the app entry
 and its icon, every entry that kiwi-custodia put into your app grid, and the
 tunnel image. It keeps `~/.local/share/kiwi-custodia` and the boxes' images,

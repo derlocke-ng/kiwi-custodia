@@ -38,27 +38,65 @@ refresh_desktop_caches() {
     fi
 }
 
-do_install() {
-    mkdir -p "$LIBDIR" "$KIWI_PREFIX/bin"
-    rm -rf "$LIBDIR/kiwi_custodia" "$LIBDIR/containers"
-    cp -r "$SRC/src/kiwi_custodia" "$LIBDIR/kiwi_custodia"
-    cp -r "$SRC/containers" "$LIBDIR/containers"
-    find "$LIBDIR" -name __pycache__ -type d -prune -exec rm -rf {} +
+# An update never touches the files that run: the new ones are put beside them, tried,
+# and take their place in one step. Whatever stops it before that (a full disk, a
+# shutdown) leaves the installed version as it was. The same in kiwi-proxy, kiwi-fox
+# and kiwi-custodia.
+stage() {
+    if [[ ! -e "$LIBDIR" && -d "$LIBDIR.old" ]]; then
+        mv -T "$LIBDIR.old" "$LIBDIR"   # an update that ended between the two moves below
+    fi
+    rm -rf "$LIBDIR.old" "$LIBDIR".new.*
+    NEW="$LIBDIR.new.$$"
+    trap 'rm -rf "$NEW"' EXIT
+    mkdir -p "$NEW" "$KIWI_PREFIX/bin"
+}
 
-    cat > "$KIWI_PREFIX/bin/$APP" <<EOW
+starts() { # libdir module -> does the program there answer?
+    PYTHONPATH="$1:${PROXY_LIB:-$1}" python3 -B -m "$2" --version >/dev/null 2>&1
+}
+
+activate() { # module
+    if [[ -d "$LIBDIR" ]] && starts "$LIBDIR" "$1" && ! starts "$NEW" "$1"; then
+        echo "install.sh: the new version does not start here; the installed one stays:" >&2
+        PYTHONPATH="$NEW:${PROXY_LIB:-$NEW}" python3 -B -m "$1" --version 2>&1 | tail -3 >&2
+        exit 1
+    fi
+    if [[ ! -e "$LIBDIR" ]]; then
+        mv -T "$NEW" "$LIBDIR"
+    elif ! mv -T --exchange "$NEW" "$LIBDIR" 2>/dev/null; then   # coreutils 9.5 and later
+        mv -T "$LIBDIR" "$LIBDIR.old"
+        mv -T "$NEW" "$LIBDIR"
+        rm -rf "$LIBDIR.old"
+    fi
+    rm -rf "$NEW"   # after an exchange: the version before
+}
+
+put() { # file mode -> stdin into the file, in one step
+    cat > "$1.new.$$"
+    chmod "$2" "$1.new.$$"
+    mv -T "$1.new.$$" "$1"
+}
+
+do_install() {
+    stage
+    cp -r "$SRC/src/kiwi_custodia" "$NEW/kiwi_custodia"
+    cp -r "$SRC/containers" "$NEW/containers"
+    find "$NEW" -name __pycache__ -type d -prune -exec rm -rf {} +
+    activate kiwi_custodia
+
+    put "$KIWI_PREFIX/bin/$APP" 755 <<EOW
 #!/usr/bin/env bash
 export PYTHONPATH="$LIBDIR:$PROXY_LIB\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m kiwi_custodia "\$@"
 EOW
-    chmod +x "$KIWI_PREFIX/bin/$APP"
 
     if [[ "${KIWI_GUI:-1}" == 1 ]]; then
-        cat > "$KIWI_PREFIX/bin/$APP-gui" <<EOW
+        put "$KIWI_PREFIX/bin/$APP-gui" 755 <<EOW
 #!/usr/bin/env bash
 export PYTHONPATH="$LIBDIR:$PROXY_LIB\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m kiwi_custodia.ui "\$@"
 EOW
-        chmod +x "$KIWI_PREFIX/bin/$APP-gui"
         # Entry and icon are named after the GTK application id, so GNOME links
         # the window to them; Exec is the launcher's absolute path, as the app
         # grid may not have ~/.local/bin on its PATH.
@@ -91,11 +129,26 @@ do_update() { do_install; }
 do_uninstall() {
     # Running boxes are stopped so no container is left in a gateway nobody
     # manages; their homes stay unless purged.
-    if [[ -x "$KIWI_PREFIX/bin/$APP" ]]; then
-        for name in $("$KIWI_PREFIX/bin/$APP" list --json 2>/dev/null \
-                        | python3 -c 'import json,sys; print(" ".join(b["id"] for b in json.load(sys.stdin)))' 2>/dev/null); do
-            "$KIWI_PREFIX/bin/$APP" stop "$name" >/dev/null 2>&1 || true
+    # One that does not stop keeps the program here: without it nothing could stop
+    # the box, or keep what was installed in it.
+    local ids id left=()
+    if [[ -x "$KIWI_PREFIX/bin/$APP" ]] && ids="$("$KIWI_PREFIX/bin/$APP" list --json 2>/dev/null \
+            | python3 -c 'import json,sys; print(" ".join(b["id"] for b in json.load(sys.stdin)))' 2>/dev/null)"; then
+        for id in $ids; do
+            "$KIWI_PREFIX/bin/$APP" stop "$id" >/dev/null 2>&1 || true
         done
+        for id in $ids; do
+            podman container inspect -f '{{.State.Running}}' "kc-box-${id:0:12}" 2>/dev/null \
+                | grep -qx true && left+=("${id:0:12}")
+        done
+    elif command -v podman >/dev/null 2>&1; then
+        # The program does not run (a broken install): its boxes by their names.
+        mapfile -t left < <(podman ps --format '{{.Names}}' 2>/dev/null | sed -n 's/^kc-box-//p')
+    fi
+    if (( ${#left[@]} )); then
+        echo "install.sh: still running: ${left[*]} — nothing was removed" >&2
+        echo "install.sh: stop them (kiwi-custodia stop NAME, or podman stop kc-box-ID), then uninstall again" >&2
+        exit 1
     fi
     rm -f "$KIWI_PREFIX/bin/$APP" "$KIWI_PREFIX/bin/$APP-gui"
     rm -f "$KIWI_PREFIX/share/applications/$DESKTOP_ID.desktop"
