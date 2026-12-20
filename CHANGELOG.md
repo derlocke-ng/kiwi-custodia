@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - **An exported app's icon stays in the icon folder.** The box says where its icon is;
   it could name any place in your home.
