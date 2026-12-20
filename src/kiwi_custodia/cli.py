@@ -763,7 +763,16 @@ def _look_before_start(box: Box, *, restore: bool = False) -> Box | None:
                 _p("not started")
                 return None
         choice = "asis"
-        if rel and rel.newer_elsewhere:
+        if rel and getattr(rel, "several", False):
+            _p(f"{box.name} has copies that differ: {rel.devices()}.")
+            _p(f"To use one: kiwi-custodia snapshot history {box.name}, then restore it with --id.")
+            choice = _ask_tty(
+                "  [s] start as it is\n  [k] keep this device's (it becomes the newest)\n"
+                "  [c] cancel\nChoice [c]: ",
+                {"s": "asis", "k": "mine", "c": "cancel"},
+                "c",
+            )
+        elif rel and rel.newer_elsewhere:
             head = rel.head
             when = f"{head.device}, {snap.when_text(head.created)}"
             if rel.state == "diverged":
@@ -792,8 +801,9 @@ def _look_before_start(box: Box, *, restore: bool = False) -> Box | None:
         _p("not started")
         return None
     if choice == "restore" and rel and rel.head:
-        box = box_snapshots.restore(box.id, rel.head.id)
-        _p(f"restored {box.name} from {rel.head.device}")
+        head = rel.pick() if hasattr(rel, "pick") else rel.head  # kiwi-proxy 0.32
+        box = box_snapshots.restore(box.id, head.id)
+        _p(f"restored {box.name} from {head.device}")
     elif choice == "mine":
         box_snapshots.keep_mine(box, check)
         _p(f"this device's {box.name} is the newest snapshot now")
@@ -893,7 +903,7 @@ def cmd_snapshot(a: argparse.Namespace) -> int:
             if here and rel.state == "same":
                 _p(f"{name} is the newest snapshot already")
                 return 0
-            sid = rel.head.id
+            sid = (rel.pick() if hasattr(rel, "pick") else rel.head).id  # kiwi-proxy 0.32
         if here and not a.yes:
             if not sys.stdin.isatty():
                 return _fail(f"{name} is on this device; restoring replaces it — pass --yes")

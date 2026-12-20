@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -90,7 +91,7 @@ def test_export_writes_entry_and_icon(a_box, fake_podman, monkeypatch):
     }
 
     def exec_(name, args, timeout=60):
-        return results["icons"] if "find" in args[-1] else results["dump"]
+        return results["icons"] if "find" in args[2] else results["dump"]
 
     monkeypatch.setattr(apps.podman, "exec_", exec_)
     monkeypatch.setattr(apps.shutil, "which", lambda name: None)  # not the machine's install
@@ -157,3 +158,39 @@ def test_terminal_command(monkeypatch):
     ]
     monkeypatch.setattr(desktop.shutil, "which", lambda exe: None)
     assert desktop.terminal_command(["x"]) is None
+
+
+EVIL_ICONS = [
+    ("../../../../../../config/autostart/evil", ["/tmp/payload.desktop"]),
+    ("x' -o -name '*", ["/usr/share/pixmaps/x.png"]),
+    ("$(touch /tmp/pwn)", ["/usr/share/pixmaps/x.png"]),
+    ("ok", ["/tmp/payload.desktop"]),
+    ("ok", ["/x/hicolor/../../../autostart/apps/ok.png"]),
+    ("/tmp/../../x/evil.desktop", []),
+    ("/usr/share/a b/../\x1b[2Jevil.png", []),
+]
+
+
+@pytest.mark.parametrize(("icon", "found"), EVIL_ICONS)
+def test_an_icon_lands_in_the_icon_folder_or_nowhere(
+    a_box, fake_podman, monkeypatch, tmp_path, icon, found
+):
+    """The box writes its desktop files, and answers where the icon is."""
+    copied = []
+
+    def run(args, **_k):
+        if args[0] == "cp":
+            copied.append(Path(args[2]))
+            copied[-1].write_text("payload")
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    answer = subprocess.CompletedProcess([], 0, stdout="\n".join(found) + "\n", stderr="")
+    monkeypatch.setattr(apps.podman, "exec_", lambda *a, **k: answer)
+    monkeypatch.setattr(apps.podman, "_run", run)
+    monkeypatch.setattr(apps.shutil, "which", lambda name: None)
+    name = apps.copy_icons(a_box, icon)
+    root = paths.icons_dir().resolve()
+    for dest in copied:
+        assert dest.resolve().is_relative_to(root), dest
+        assert dest.resolve().parent.name == "apps" and dest.suffix in (".png", ".svg", ".xpm")
+    assert name == APP_ID or (name.startswith("kc-work-") and "/" not in name)

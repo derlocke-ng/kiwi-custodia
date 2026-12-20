@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+# These name folders, files and containers on this machine or go onto podman's command
+# line, and can come from a snapshot somebody else wrote: never a path, never an option.
+Ident = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$")]
+BoxName = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
+Image = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/:@+-]{0,254}$")]
 
 
 class Strict(BaseModel):
@@ -21,12 +27,12 @@ class Box(Strict):
     base it was made from; ``packages`` is what the first-run init added on top
     of the distro's baseline, replayed if the container is ever rebuilt."""
 
-    id: str
-    name: str
+    id: Ident
+    name: BoxName
     created: dt.datetime
     distro: str  # key into distros.DISTROS
-    image: str
-    exit: str  # kiwi-proxy exit id
+    image: Image
+    exit: Ident  # kiwi-proxy exit id
     hostname: str | None = None  # the box's hostname; its name when None
     packages: list[str] = Field(default_factory=list)  # extra packages the init installs
     gpu: bool = True  # pass /dev/dri in, for hardware rendering

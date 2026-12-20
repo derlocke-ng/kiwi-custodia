@@ -59,12 +59,19 @@ def _dialog_header(primary: str, on_primary) -> tuple[Adw.HeaderBar, Gtk.Button,
     return header, cancel, button
 
 
+LOST_EXIT = "Not available any more — choose one"
+
+
 class ExitPicker:
     """Which kiwi-proxy exit a box leaves through. The exits are kiwi-proxy's:
-    making or changing one is done there (the Kiwi Proxy app opens from here)."""
+    making or changing one is done there (the Kiwi Proxy app opens from here).
+
+    A box's exit that is gone is shown as gone and is no choice (`selected_id` is
+    None, nothing is saved): it never turns into another exit by itself."""
 
     def __init__(self, group: Adw.PreferencesGroup, selected: str | None = None) -> None:
         self._exits: list = []
+        self._lost: str | None = None  # the id of a choice that is gone
         self.row = Adw.ComboRow(title="Exit")
         self.row.set_subtitle_lines(0)
         refresh = Gtk.Button(
@@ -96,17 +103,21 @@ class ExitPicker:
         self.reload(selected)
 
     def reload(self, selected: str | None = None) -> None:
-        current = selected or self.selected_id
+        current = selected or self.selected_id or self._lost
         self._exits = exits.list_exits()
-        labels = [f"{e.name} — {exit_line(e)}" for e in self._exits] or ["(no exits yet)"]
-        self.row.set_model(Gtk.StringList.new(labels))
+        labels = [f"{e.name} — {exit_line(e)}" for e in self._exits]
+        idx = next((i for i, e in enumerate(self._exits) if e.id == current), None)
+        self._lost = current if current and idx is None else None
+        if self._lost:
+            idx = len(labels)
+            labels.append(LOST_EXIT)
+        self.row.set_model(Gtk.StringList.new(labels or ["(no exits yet)"]))
         self.row.set_sensitive(bool(self._exits))
-        idx = next((i for i, e in enumerate(self._exits) if e.id == current), 0)
-        self.row.set_selected(idx)
+        self.row.set_selected(idx or 0)
         if not self._exits:
             self.row.set_subtitle("Make one in Kiwi Proxy first")
         else:
-            self.row.set_subtitle("")
+            self.row.set_subtitle("Its exit is gone from Kiwi Proxy" if self._lost else "")
 
     @property
     def selected_id(self) -> str | None:
@@ -408,6 +419,9 @@ class BoxEditor(Adw.Dialog):
         self.save_button.set_sensitive(False)
         name = self.name_row.get_text().strip()
         exit_id = self.exit_picker.selected_id
+        if exit_id and not exits.exists(exit_id):
+            self.exit_picker.reload()  # gone while this dialog was open
+            exit_id = None
         if not exit_id:
             self._fail("Pick an exit — make one in Kiwi Proxy if there is none")
             return

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-import shlex
 import shutil
 from pathlib import Path
 
@@ -102,22 +101,32 @@ def find_app(box: Box, app_id: str) -> ExportedApp:
 
 
 # -------------------------------------------------------------------- icons
+# What the box says about an icon (its name, its size, where it is) is written by
+# whatever runs in the box. On this side it only ever picks a file name in the icon
+# folder: one name, one known size, one kind of picture.
+_ICON_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+ -]*")
+_ICON_SIZE = re.compile(r"\d{1,4}x\d{1,4}(@\d)?|scalable|symbolic")
+_ICON_KINDS = (".png", ".svg", ".xpm")
+
+
 def _find_icon_paths(box_name: str, icon: str) -> list[str]:
     """Where the box keeps the icon: hicolor sizes and pixmaps, or the path itself."""
     if icon.startswith("/"):
         return [icon]
-    q = shlex.quote(icon)
+    if not _ICON_NAME.fullmatch(icon):
+        return []
     script = (
-        f"find /usr/share/icons/hicolor -path '*/apps/{icon}.*' -type f 2>/dev/null; "
-        f"ls /usr/share/pixmaps/{q}.png /usr/share/pixmaps/{q}.svg /usr/share/pixmaps/{q}.xpm 2>/dev/null"
+        'find /usr/share/icons/hicolor -path "*/apps/$1.*" -type f 2>/dev/null; '
+        'ls "/usr/share/pixmaps/$1.png" "/usr/share/pixmaps/$1.svg" '
+        '"/usr/share/pixmaps/$1.xpm" 2>/dev/null'
     )
-    proc = podman.exec_(box_name, ["sh", "-c", script], timeout=30)
-    return [p for p in proc.stdout.split() if p]
+    proc = podman.exec_(box_name, ["sh", "-c", script, "sh", icon], timeout=30)
+    return [p for p in proc.stdout.splitlines() if p.startswith("/")]
 
 
 def host_icon_name(box: Box, icon: str) -> str:
     stem = Path(icon).stem if icon.startswith("/") else icon
-    return f"kc-{box.name}-{stem}"
+    return f"kc-{box.name}-" + re.sub(r"[^A-Za-z0-9._+-]", "_", stem)
 
 
 def copy_icons(box: Box, icon: str | None) -> str:
@@ -133,7 +142,9 @@ def copy_icons(box: Box, icon: str | None) -> str:
     copied = 0
     for src in sources:
         size = _size_of(src)
-        suffix = Path(src).suffix or ".png"
+        suffix = Path(src).suffix.lower() or ".png"
+        if suffix not in _ICON_KINDS:
+            continue
         dest = paths.icons_dir() / size / "apps" / f"{target_name}{suffix}"
         dest.parent.mkdir(parents=True, exist_ok=True)
         proc = podman._run(["cp", f"{name}:{src}", str(dest)], check=False, timeout=60)
@@ -149,7 +160,7 @@ def _size_of(path: str) -> str:
     """'48x48' from /usr/share/icons/hicolor/48x48/apps/x.png; 'scalable' for an
     svg anywhere else; a pixmap png is filed as 48x48."""
     m = re.search(r"/hicolor/([^/]+)/apps/", path)
-    if m:
+    if m and _ICON_SIZE.fullmatch(m.group(1)):
         return m.group(1)
     return "scalable" if path.endswith(".svg") else "48x48"
 

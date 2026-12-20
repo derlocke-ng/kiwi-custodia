@@ -106,3 +106,24 @@ def test_the_box_dialog_offers_terminal_only(a_box):
     assert ed.desktop_row.get_active() and ed.gpu_row.get_sensitive()
     ed.desktop_row.set_active(False)
     assert not ed.gpu_row.get_sensitive(), "terminal only passes no GPU in"
+
+
+def test_a_box_whose_exit_is_gone_gets_no_other_by_itself(a_box):
+    from kiwi_proxy import exits
+    from kiwi_proxy.models import Endpoint
+
+    from kiwi_custodia import store
+    from kiwi_custodia.ui.dialogs import BoxEditor
+
+    Adw.init()
+    other = exits.create("other-exit", Endpoint(host="10.64.0.9", port=1080))
+    gone = a_box.exit
+    exits.delete(gone)
+    ed = BoxEditor(a_box, lambda b: None)
+    assert ed.exit_picker.selected_id is None
+    ed._on_save()
+    assert ed.error.get_revealed() and store.load(a_box.id).exit == gone
+    ed.exit_picker.reload()
+    assert ed.exit_picker.selected_id is None
+    ed.exit_picker.row.set_selected(0)
+    assert ed.exit_picker.selected_id == other.id

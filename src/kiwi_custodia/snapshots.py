@@ -292,10 +292,9 @@ def missing_exit(meta) -> str | None:
     return None
 
 
-def _write_rebuild(box: Box, system: Path, sid: str) -> None:
-    """What kc-init reads at the box's first start, from the snapshot's recipe."""
-    target = paths.box_rebuild_dir(box.id)
-    shutil.rmtree(target, ignore_errors=True)
+def _write_rebuild(box: Box, system: Path, sid: str, target: Path) -> None:
+    """What kc-init reads at the box's first start, from the snapshot's recipe, into
+    the new folder `target`."""
     target.mkdir(parents=True)
     rec_file = system / "recipe.json"
     if rec_file.is_file():
@@ -315,6 +314,72 @@ def _write_rebuild(box: Box, system: Path, sid: str) -> None:
     if box.exported:
         (target / "reexport").write_text("\n".join(box.exported) + "\n")
     (target / "id").write_text(sid + "\n")
+    # This device's older system of the box goes before the rebuild starts; the mark
+    # stays until it is gone, so a podman that fails now cannot bring it back.
+    (target / boxes.OLD_SYSTEM).write_text("")
+
+
+def _staged(staging: Path, box_id: str) -> Box:
+    """The box in an unpacked snapshot, when it can take the place of `box_id`.
+    Nothing is written: what does not fit stays outside."""
+    from pydantic import ValidationError
+
+    try:
+        box = Box.model_validate_json((staging / "box.json").read_text())
+    except ValidationError as exc:
+        new = [".".join(map(str, e["loc"])) for e in exc.errors() if e["type"] == "extra_forbidden"]
+        if new:
+            raise RestoreError(
+                f"the snapshot was made by a newer Kiwi Custodia (it has {', '.join(new)}): "
+                "update Kiwi Custodia on this device, then restore it"
+            ) from None
+        fields = ", ".join(dict.fromkeys(".".join(map(str, e["loc"])) for e in exc.errors()))
+        raise RestoreError(f"the snapshot's box does not read here: {fields}") from None
+    except (OSError, ValueError) as exc:
+        raise RestoreError(f"the snapshot's box does not read: {type(exc).__name__}") from None
+    if box.id != box_id:
+        raise RestoreError("the snapshot holds a different box than it says")
+    clash = store.find_by_name(box.name)
+    if clash and clash.id != box_id:
+        raise RestoreError(f"a box named {box.name} already exists here; rename one of them first")
+    if (staging / "home").is_symlink():
+        raise RestoreError("the snapshot holds a link where the home is; not restored")
+    return box
+
+
+def _exchange(box_id: str, new: list[tuple[Path, Path]]) -> None:
+    """Put each (staged, place) in its place, all or none: what was there is set aside
+    first, and goes only once everything is in."""
+    tag = os.urandom(4).hex()
+    done: list[tuple[Path, Path]] = []
+    aside: list[Path] = []
+
+    def move(src: Path, dst: Path) -> None:
+        os.rename(src, dst)
+        done.append((src, dst))
+
+    try:
+        for staged, place in new:
+            if place.exists() or place.is_symlink():
+                old = place.with_name(f".{place.name}.old-{tag}")
+                move(place, old)
+                aside.append(old)
+            move(staged, place)
+    except BaseException as exc:
+        try:
+            for src, dst in reversed(done):
+                os.rename(dst, src)
+        except OSError as again:
+            raise RestoreError(
+                f"the restore failed ({exc}) and could not be undone ({again}); nothing was "
+                f"deleted: the box's files are in {paths.box_dir(box_id)}"
+            ) from exc
+        raise
+    for old in aside:
+        if old.is_dir() and not old.is_symlink():
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            old.unlink(missing_ok=True)
 
 
 def restore(box_id: str, sid: str) -> Box:
@@ -340,39 +405,24 @@ def restore(box_id: str, sid: str) -> Box:
             raise RestoreError(f"{current.name} is running; stop it first")
 
     def apply(staging: Path, _meta) -> None:
-        restored = Box.model_validate_json((staging / "box.json").read_text())
-        if restored.id != box_id:
-            raise RestoreError("the snapshot holds a different box than it says")
-        clash = store.find_by_name(restored.name)
-        if clash and clash.id != box_id:
-            raise RestoreError(
-                f"a box named {restored.name} already exists here; rename one of them first"
-            )
-        directory = paths.box_dir(box_id)
-        directory.mkdir(parents=True, exist_ok=True)
-        home = paths.box_home(box_id)
-        incoming = staging / "home"
-        incoming.mkdir(exist_ok=True)
-        old = home.with_name(f".home.old-{os.urandom(4).hex()}")
-        if home.exists():
-            os.rename(home, old)
-        try:
-            os.rename(incoming, home)
-        except OSError:
-            if old.exists():
-                os.rename(old, home)
-            raise
-        shutil.rmtree(old, ignore_errors=True)
-        # the system comes back at the next start, from the base image: an image
-        # or container of this box left here (this device's older copy, or one a
-        # crash left behind) would start instead of the rebuild
+        restored = _staged(staging, box_id)
+        paths.box_dir(box_id).mkdir(parents=True, exist_ok=True)
+        (staging / "home").mkdir(exist_ok=True)
+        _write_rebuild(restored, staging / "system", meta.id, staging / "rebuild")
+        store.write_record(restored, staging / store.RECORD)
+        _exchange(
+            box_id,
+            [
+                (staging / "home", paths.box_home(box_id)),
+                (staging / "rebuild", paths.box_rebuild_dir(box_id)),
+                (staging / store.RECORD, paths.box_dir(box_id) / store.RECORD),
+            ],
+        )
+        # The system comes back at the next start, from the base image. An image or
+        # container of this box left here (this device's older copy, or one a crash
+        # left behind) would start instead; when podman fails now, the start does it.
         with contextlib.suppress(Exception):
-            from kiwi_proxy import podman
-
-            podman.rm(paths.box_name(box_id))
-        boxes.forget_snapshot(restored)
-        _write_rebuild(restored, staging / "system", meta.id)
-        store.save(restored)
+            boxes.drop_old_system(restored)
 
     keep = (lambda: take(store.load(box_id), aside=True)) if here else None
     snap.restore(

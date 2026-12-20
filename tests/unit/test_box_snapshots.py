@@ -521,3 +521,88 @@ def test_up_says_which_packages_a_rebuild_could_not_install():
     )
     assert boxes._could_not_install(logs) == ["lazygit", "nope"]
     assert boxes._could_not_install("kc-init: ready — tester\n") == []
+
+
+# ------------------------------------------------------------ all of it, or nothing
+def _state(box_id):
+    d = paths.box_dir(box_id)
+    return {str(p.relative_to(d)): p.read_bytes() for p in d.rglob("*") if p.is_file()}
+
+
+@needs_snapshots
+@pytest.mark.parametrize("failing", range(1, 8))
+def test_a_box_restore_that_fails_midway_changes_nothing(
+    tmp_path, monkeypatch, fast, fake_podman, images, failing
+):
+    device(tmp_path, monkeypatch, "lime")
+    kc.snap.setup(tmp_path / "shared", PASS)
+    box, _ex = a_used_box(fake_podman)
+    first = kc.take(box)
+    (paths.box_home(box.id) / "later.txt").write_text("after the snapshot")
+    rebuild = paths.box_rebuild_dir(box.id)  # an earlier restore, not started yet
+    rebuild.mkdir(parents=True, exist_ok=True)
+    (rebuild / "id").write_text("earlier\n")
+    kc.started(box)
+    before = _state(box.id)
+    real, calls = kc.os.rename, []
+
+    def rename(src, dst, *a, **k):
+        calls.append(src)
+        if len(calls) == failing:
+            raise OSError("no space left on device (injected)")
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(kc.os, "rename", rename)
+    with pytest.raises(OSError, match="injected"):
+        kc.restore(box.id, first.id)
+    monkeypatch.setattr(kc.os, "rename", real)
+    assert _state(box.id) == before
+    assert boxes.has_snapshot(box), "its system is still here too"
+    kc.restore(box.id, first.id)
+    assert not (paths.box_home(box.id) / "later.txt").exists()
+
+
+@needs_snapshots
+def test_an_old_system_podman_kept_does_not_start_after_a_restore(
+    tmp_path, monkeypatch, fast, fake_podman, images
+):
+    device(tmp_path, monkeypatch, "lime")
+    kc.snap.setup(tmp_path / "shared", PASS)
+    box, _ex = a_used_box(fake_podman)
+    first = kc.take(box)
+    monkeypatch.setattr(boxes, "forget_snapshot", lambda b: None)  # podman rmi failed
+    restored = kc.restore(box.id, first.id)
+    assert boxes.has_snapshot(restored)
+    with pytest.raises(boxes.BoxError, match="older system is still here"):
+        boxes.up(restored)
+    fake_podman.images.discard(paths.box_image(box.id))
+    boxes.drop_old_system(restored)
+    assert boxes.rebuild_pending(restored)
+
+
+@needs_snapshots
+@pytest.mark.parametrize(
+    ("changes", "says"),
+    [
+        ({"id": "../../x"}, "does not read here: id"),
+        ({"name": "x/../../y"}, "does not read here: name"),
+        ({"image": "--volume=/:/host"}, "does not read here: image"),
+        ({"later": 1}, "newer Kiwi Custodia"),
+    ],
+)
+def test_a_crafted_box_is_refused_whole(
+    tmp_path, monkeypatch, fast, fake_podman, images, changes, says
+):
+    device(tmp_path, monkeypatch, "lime")
+    kc.snap.setup(tmp_path / "shared", PASS)
+    box, _ex = a_used_box(fake_podman)
+    doc = json.loads(box.model_dump_json()) | changes
+    meta = kc.snap.take(
+        "box", box.id, "x",
+        lambda tar: kc.snap.add_bytes(tar, "box.json", json.dumps(doc).encode()),
+        extra={"exit": box.exit}, app="kiwi-custodia",
+    )  # fmt: skip
+    before = _state(box.id)
+    with pytest.raises(kc.RestoreError, match=says):
+        kc.restore(box.id, meta.id)
+    assert _state(box.id) == before

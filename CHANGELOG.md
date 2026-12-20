@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **An exported app's icon stays in the icon folder.** The box says where its icon is;
+  it could name any place in your home.
+- **A restore happens completely or not at all:** home, record and rebuild material
+  move together. An older system of the box that podman could not remove does not
+  start in place of the restored one.
+- A snapshot is checked before it moves in, as in Kiwi Fox.
+- **A box whose exit is gone gets no other by itself:** the editor shows it as gone and
+  saves nothing before you choose.
+- **Uninstalling stops when a box still runs**, and says which. It removed the
+  program and left the box running.
+- **An interrupted update leaves the program working.** New files are put beside the
+  installed ones, tried, and swapped in one step. Before, a full disk or a
+  shutdown during an update left a command that did not start.
+
 - The tunnel image is built and tested on 64-bit ARM in CI as well.
 
 ## 0.9.0

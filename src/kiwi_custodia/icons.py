@@ -112,7 +112,7 @@ def _custom(box: Box) -> Path | None:
     the file in the folder goes."""
     if not box.icon.startswith("custom:"):
         return None
-    source = custom_dir() / box.icon.removeprefix("custom:")
+    source = custom_dir() / Path(box.icon.removeprefix("custom:")).name
     kept = paths.data_dir() / "icons" / f"{box.id}-own{source.suffix.lower() or '.png'}"
     try:
         if source.is_file():

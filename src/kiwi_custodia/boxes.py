@@ -63,6 +63,25 @@ def rebuild_pending(box: Box) -> bool:
     return (paths.box_rebuild_dir(box.id) / "id").is_file()
 
 
+OLD_SYSTEM = "old-system"  # in the rebuild folder: an older system may still be here
+
+
+def drop_old_system(box: Box) -> None:
+    """After a restore: remove the container and the image this device had of the box,
+    so it starts from the snapshot's. Asked again at the start until both are gone."""
+    mark = paths.box_rebuild_dir(box.id) / OLD_SYSTEM
+    if not mark.is_file():
+        return
+    podman.rm(paths.box_name(box.id))
+    forget_snapshot(box)
+    if podman.exists(paths.box_name(box.id)) or has_snapshot(box):
+        raise BoxError(
+            f"{box.name} was restored, but its older system is still here and would start "
+            "instead: podman did not remove it"
+        )
+    mark.unlink(missing_ok=True)
+
+
 def init_script() -> Path:
     """containers/box/kc-init.sh, in a checkout or an installed copy."""
     here = Path(__file__).resolve()
@@ -301,6 +320,7 @@ def up(box: Box, *, timeout: float = 900.0) -> BoxUp:
     if not podman.available():
         raise BoxError("podman not found")
     name = paths.box_name(box.id)
+    drop_old_system(box)
     ex, gw = gateway_up(box)
     notes = list(gw.notes)
     try:
