@@ -262,6 +262,8 @@ def changed(box: Box) -> None:
 class StartCheck:
     relation: object | None = None
     in_use: list | None = None
+    # Why the folder could not be looked at; the box starts as it is here, and says so.
+    unchecked: str = ""
 
     @property
     def newer_elsewhere(self) -> bool:
@@ -279,8 +281,8 @@ def before_start(box: Box) -> StartCheck:
     try:
         rel = snap.relation(KIND, box.id, here=True)
         in_use = snap.in_use_elsewhere(KIND, box.id)
-    except (snap.SnapshotError, OSError):
-        return StartCheck(None, [])
+    except (snap.SnapshotError, OSError) as exc:
+        return StartCheck(None, [], unchecked=str(exc) or type(exc).__name__)
     return StartCheck(rel if s.ask_older else None, in_use)
 
 

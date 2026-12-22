@@ -503,16 +503,20 @@ class Window(Adw.ApplicationWindow):
             return
 
         def decide(check) -> None:
+            if check.unchecked:
+                self._toast(
+                    f"Snapshot folder not checked ({check.unchecked}); {box.name} starts as it is here"
+                )
             if not check.needs_asking:
                 self._start_now(box, then)
                 return
             self._ask_before_start(box, check, then)
 
-        worker.run(
-            lambda: box_snapshots.before_start(box),
-            decide,
-            lambda _exc: self._start_now(box, then),
-        )
+        def failed(exc: Exception) -> None:
+            self._toast(f"Snapshot folder not checked ({exc}); {box.name} starts as it is here")
+            self._start_now(box, then)
+
+        worker.run(lambda: box_snapshots.before_start(box), decide, failed)
 
     def _ask_before_start(self, box: Box, check, then) -> None:
         def newer() -> None:
@@ -663,19 +667,33 @@ class Window(Adw.ApplicationWindow):
 
     def _stop_all(self) -> None:
         def work():
-            notes = []
+            """Each box on its own: one that cannot be saved stays running, the others
+            still stop."""
+            notes, failed = [], []
             for box in store.list_boxes():
-                if boxes.running(box) and (note := boxes.stop(box)):
-                    notes.append(note)
-            return notes
+                if not boxes.running(box):
+                    continue
+                try:
+                    if note := boxes.stop(box):
+                        notes.append(note)
+                except Exception as exc:  # noqa: BLE001 - said below, per box
+                    failed.append(f"{box.name}: {exc}")
+            return notes, failed
 
-        def done(notes) -> None:
+        def done(result) -> None:
+            notes, failed = result
             self.refresh()
-            self._toast("Every box is stopped")
             for note in notes:
                 self._toast(note)
+            if failed:
+                self._alert(
+                    "Some boxes are still running",
+                    "They could not be saved, so they were not stopped:\n" + "\n".join(failed),
+                )
+            else:
+                self._toast("Every box is stopped")
 
-        worker.run(work, done)
+        worker.run(work, done, lambda exc: self._alert("Could not stop the boxes", str(exc)))
 
     def _reap(self) -> None:
         def done(cleaned) -> None:

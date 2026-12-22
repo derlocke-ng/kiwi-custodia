@@ -743,6 +743,10 @@ def _look_before_start(box: Box, *, restore: bool = False) -> Box | None:
     """Before a box starts: a newer copy in the folder, or the box in use on
     another device. Returns the box to start (restored, perhaps), or None."""
     check = box_snapshots.before_start(box)
+    if check.unchecked:
+        _p(
+            f"  note: snapshot folder not checked ({check.unchecked}); {box.name} starts as it is here"
+        )
     if not check.needs_asking:
         return box
     snap = box_snapshots.snap

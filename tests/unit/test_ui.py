@@ -174,3 +174,59 @@ def test_a_box_whose_system_is_gone_is_asked_about(a_box, monkeypatch, answer):
     metas.clear()
     w.Window._ask_system_gone(fake, a_box)
     assert not shown[-1].has_response("restore") and shown[-1].has_response("fresh")
+
+
+def test_stop_all_stops_every_box_it_can_and_names_the_others(monkeypatch):
+    """One box that could not be saved stopped the stop: the rest kept running, unsaid."""
+    from kiwi_custodia import boxes, store
+    from kiwi_custodia.ui import window as w
+    from kiwi_custodia.ui import worker
+
+    boxes_ = [types.SimpleNamespace(id=f"b{i}", name=n) for i, n in enumerate(("a", "b", "c"))]
+    stopped = []
+
+    def stop(box):
+        if box.name == "b":
+            raise boxes.BoxError("could not keep the box's contents: disk full")
+        stopped.append(box.name)
+
+    monkeypatch.setattr(store, "list_boxes", lambda: boxes_)
+    monkeypatch.setattr(boxes, "running", lambda box: True)
+    monkeypatch.setattr(boxes, "stop", stop)
+    monkeypatch.setattr(worker, "run", lambda work, done, failed=None: done(work()))
+    fake = types.SimpleNamespace(toasts=[], alerts=[], refresh=lambda: None)
+    fake._toast = fake.toasts.append
+    fake._alert = lambda heading, body: fake.alerts.append((heading, body))
+    w.Window._stop_all(fake)
+    assert stopped == ["a", "c"]
+    assert fake.alerts == [
+        ("Some boxes are still running",
+         "They could not be saved, so they were not stopped:\nb: could not keep the box's contents: disk full"),
+    ]  # fmt: skip
+    assert "Every box is stopped" not in fake.toasts
+
+
+def test_a_box_whose_folder_was_not_checked_starts_and_says_so(a_box, monkeypatch):
+    from kiwi_custodia import snapshots as box_snapshots
+    from kiwi_custodia.ui import window as w
+    from kiwi_custodia.ui import worker
+
+    if not box_snapshots.available():
+        pytest.skip("kiwi-proxy without snapshots")
+    monkeypatch.setattr(box_snapshots, "_settings", lambda: types.SimpleNamespace(ask_older=True))
+    monkeypatch.setattr(
+        box_snapshots.snap,
+        "relation",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("not mounted")),
+    )
+    monkeypatch.setattr(worker, "run", lambda work, done, failed=None: done(work()))
+    started = []
+    fake = types.SimpleNamespace(toasts=[], _start_now=lambda box, then: started.append(box.name))
+    fake._toast = fake.toasts.append
+    fake._ask_before_start = lambda *a: pytest.fail("nothing to ask")
+    monkeypatch.setattr(w, "snapshot_ui", object())
+    w.Window._start(fake, a_box)
+    assert started == [a_box.name]
+    assert fake.toasts == [
+        f"Snapshot folder not checked (not mounted); {a_box.name} starts as it is here"
+    ]

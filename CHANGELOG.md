@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Stop all stops every box it can.** A box that could not be saved ended it, and the
+  others kept running without a word. Such a box stays running and is named.
+- When the snapshot folder cannot be looked at, a box still starts, and a note says
+  that the folder was not checked.
+
 ## 0.12.0
 
 - **A program in one box can no longer take the network from the others.** Flooding
