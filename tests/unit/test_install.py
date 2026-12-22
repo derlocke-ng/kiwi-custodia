@@ -153,3 +153,31 @@ def test_uninstall_keeps_the_program_while_a_box_runs(box, tmp_path):
     launcher.write_text(good)
     (tmp_path / "stub" / "podman").write_text("#!/bin/sh\nexit 0\n")
     assert box.run("uninstall").returncode == 0 and not launcher.exists()
+
+
+def test_two_builds_of_one_image_wait_for_each_other(monkeypatch, tmp_path):
+    """Right after an update, two apps starting at once both found the image old and
+    both built it; the second now waits and finds it current."""
+    import threading
+    import time
+
+    from kiwi_custodia import setup
+
+    state, builds = {"current": False}, []
+
+    def image_state(*_a, **_k):
+        return "current" if state["current"] else "stale"
+
+    def build(*_a, **_k):
+        builds.append(1)  # counted at the start: two at once are two
+        time.sleep(0.2)
+        state["current"] = True
+
+    monkeypatch.setattr(setup, "image_state", image_state)
+    monkeypatch.setattr(setup.podman, "build", build)
+    runs = [threading.Thread(target=setup.build_tunnel) for _ in range(3)]
+    for t in runs:
+        t.start()
+    for t in runs:
+        t.join()
+    assert len(builds) == 1

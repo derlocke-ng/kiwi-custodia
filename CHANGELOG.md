@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Two apps or commands that build the tunnel image at the same moment no longer both build it:
+  the second waits, then finds it current.
+
 ## 0.12.1
 
 - **Stop all stops every box it can.** A box that could not be saved ended it, and the

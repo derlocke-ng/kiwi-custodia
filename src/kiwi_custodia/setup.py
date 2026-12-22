@@ -6,6 +6,8 @@ the wrong moment and would make `kiwi install` look broken.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 from collections.abc import Callable
 from pathlib import Path
@@ -50,18 +52,35 @@ def image_state(image: str = paths.TUNNEL_IMAGE, name: str = "tunnel") -> str:
     return "current" if label == source_hash(name) else "stale"
 
 
+@contextlib.contextmanager
+def build_lock(name: str):
+    """One build of image `name` at a time on this machine, whichever app or command
+    asks: a second waits for the first, then finds the image current."""
+    folder = paths.runtime_dir() / "build-locks"
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / f"{name}.lock").open("w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
 def build_tunnel(progress: Progress | None = None, force: bool = False) -> bool:
     root = containers_dir()
     if not force and image_state() == "current":
         return False
-    if progress:
-        progress("Building the tunnel image (tun2socks)…")
-    podman.build(
-        paths.TUNNEL_IMAGE,
-        str(root / "tunnel" / "Containerfile"),
-        str(root / "tunnel"),
-        labels={SOURCE_LABEL: source_hash("tunnel")},
-    )
+    with build_lock("tunnel"):
+        if not force and image_state() == "current":
+            return False  # built meanwhile, by another start or command
+        if progress:
+            progress("Building the tunnel image (tun2socks)…")
+        podman.build(
+            paths.TUNNEL_IMAGE,
+            str(root / "tunnel" / "Containerfile"),
+            str(root / "tunnel"),
+            labels={SOURCE_LABEL: source_hash("tunnel")},
+        )
     return True
 
 
