@@ -4,6 +4,7 @@
 
 - Two apps or commands that build the tunnel image at the same moment no longer both build it:
   the second waits, then finds it current.
+- New screenshots for Kiwi Apps, from the current window.
 
 ## 0.12.1
 
