@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.1
 
 - **Stop all stops every box it can.** A box that could not be saved ended it, and the
   others kept running without a word. Such a box stays running and is named.
