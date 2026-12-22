@@ -23,3 +23,4 @@ ABOUT=README.md
 DEPENDS=kiwi-proxy podman python3
 
 INSTALLER=install.sh
+SCREENSHOTS=data/screenshots/1-boxes.png data/screenshots/2-new-box.png data/screenshots/3-edit-box.png
