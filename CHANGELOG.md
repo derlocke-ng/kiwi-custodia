@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
 - **"In use on another device" says for how long, and can be cleared.** A computer that
   crashed left its mark for good, and every start asked again. The question now has "Not in
