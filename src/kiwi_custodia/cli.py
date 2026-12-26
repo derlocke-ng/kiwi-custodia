@@ -866,7 +866,7 @@ def cmd_snapshot(a: argparse.Namespace) -> int:
             what = ""
             if "packages" in extra:
                 what = f" — {len(extra['packages'])} packages, {extra.get('files', 0)} system files"
-            _p(f"{box.name}: snapshot taken ({snap.size_text(meta.size)}){what}")
+            _p(f"{box.name}: snapshot taken ({snap.size_text(box_snapshots.sent(meta))}){what}")
         return 0
     if cmd == "history":
         bid, name = _box_ref(a.ref)
@@ -877,7 +877,7 @@ def cmd_snapshot(a: argparse.Namespace) -> int:
         for meta in metas:
             aside = " · kept before a restore" if meta.aside else ""
             _p(
-                f"{meta.id}  {snap.when_text(meta.created):20} {meta.device:12} {snap.size_text(meta.size):>8}{aside}"
+                f"{meta.id}  {snap.when_text(meta.created):20} {meta.device:12} {snap.size_text(box_snapshots.sent(meta)):>8}{aside}"
             )
         return 0
     if cmd == "show":
@@ -888,7 +888,7 @@ def cmd_snapshot(a: argparse.Namespace) -> int:
             return 0
         extra = metas[0].extra
         _p(
-            f"{name}, from {metas[0].device}, {snap.when_text(metas[0].created)} ({snap.size_text(metas[0].size)})"
+            f"{name}, from {metas[0].device}, {snap.when_text(metas[0].created)} ({snap.size_text(getattr(metas[0], 'total', metas[0].size))})"
         )
         _p(f"  packages added  {', '.join(extra.get('packages', [])) or 'none'}")
         if extra.get("local"):

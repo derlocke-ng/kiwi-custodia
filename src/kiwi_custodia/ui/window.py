@@ -798,7 +798,7 @@ class Window(Adw.ApplicationWindow):
                 bits.append(f"{len(extra['packages'])} packages added")
             bits += [
                 f"from {head.device}, {snap.when_text(head.created)}",
-                snap.size_text(head.size),
+                snap.size_text(getattr(head, "total", head.size)),
             ]
             row = Adw.ActionRow(use_markup=False)
             row.set_title(name)

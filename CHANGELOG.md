@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A snapshot sends only what changed** in a box, with Kiwi Proxy 0.35.0 (see its
+  changelog: update it on every device that shares the snapshot folder). The size shown for a
+  snapshot is what it added; for a box that is only in the folder, what restoring it fetches.
+
 ## 0.13.0
 
 - **"In use on another device" says for how long, and can be cleared.** A computer that

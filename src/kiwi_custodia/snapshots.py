@@ -52,6 +52,11 @@ class RestoreError(store.StoreError):
     pass
 
 
+def sent(meta) -> int:
+    """What a snapshot added to the folder (its whole size before kiwi-proxy 0.35)."""
+    return getattr(meta, "sent", meta.size)
+
+
 def available() -> bool:
     return snap is not None
 
@@ -514,7 +519,7 @@ def find_in_folder(ref: str) -> tuple[str, str]:
 def take_all() -> str:
     taken = size = 0
     for box in store.list_boxes():
-        size += take(box).size
+        size += sent(take(box))
         taken += 1
     if not taken:
         return "nothing to snapshot yet"
