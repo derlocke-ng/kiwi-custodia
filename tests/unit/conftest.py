@@ -5,6 +5,7 @@ started with which arguments."""
 from __future__ import annotations
 
 import datetime as dt
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,8 +28,28 @@ from kiwi_custodia import boxes, paths, session, store, tunnel  # noqa: E402
 REAL_REPAIR = boxes.repair  # test_boxes tests the real one against the fake podman
 
 
+# Podman as on a machine with nothing on it. The real one, asked from a test's own runtime
+# folder, leaves a pause process behind for good.
+NO_PODMAN = """#!/bin/sh
+case "$1" in
+    --version) echo "podman version 5.0.0" ;;
+    ps | images) case "$*" in *json*) echo "[]" ;; esac ;;
+    *) echo "no podman in the unit tests: $*" >&2; exit 125 ;;
+esac
+"""
+
+
+@pytest.fixture(scope="session")
+def _no_podman(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("bin")
+    (folder / "podman").write_text(NO_PODMAN)
+    (folder / "podman").chmod(0o755)
+    return folder
+
+
 @pytest.fixture(autouse=True)
-def _hermetic(tmp_path, monkeypatch):
+def _hermetic(tmp_path, monkeypatch, _no_podman):
+    monkeypatch.setenv("PATH", f"{_no_podman}{os.pathsep}{os.environ.get('PATH', '')}")
     for var in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
         monkeypatch.setenv(var, str(tmp_path / var.lower()))
     monkeypatch.setenv("KIWI_PROXY_SECRETS", "file")
