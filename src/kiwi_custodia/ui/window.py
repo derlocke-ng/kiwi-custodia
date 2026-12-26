@@ -552,9 +552,17 @@ class Window(Adw.ApplicationWindow):
         if check.in_use:
             from .start_prompt import in_use_dialog
 
-            in_use_dialog(
-                box.name, check.in_use, lambda r: newer() if r == "start" else None
-            ).present(self)
+            def answered(response: str) -> None:
+                if response == "start":
+                    newer()
+                elif response == "clear":
+                    worker.run(
+                        check.not_in_use,
+                        lambda _r: (self._snapshots_changed(), newer()),
+                        lambda _exc: newer(),
+                    )
+
+            in_use_dialog(box.name, check, answered).present(self)
         else:
             newer()
 
@@ -710,7 +718,10 @@ class Window(Adw.ApplicationWindow):
         if boxes.rebuild_pending(box):
             bits.append("restored: rebuilt at its next start")
         for device, since in self._in_use.get(box.id, []):
-            bits.append(f"in use on {device} since {snap.when_text(since)}")
+            if hasattr(snap, "age_text"):
+                bits.append(f"in use on {device} for {snap.age_text(since)}")
+            else:
+                bits.append(f"in use on {device} since {snap.when_text(since)}")
         rel = self._relations.get(box.id)
         if rel is not None and rel.state != "only_here":
             bits.append(rel.describe())

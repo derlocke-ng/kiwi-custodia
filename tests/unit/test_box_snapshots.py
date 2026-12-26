@@ -661,3 +661,43 @@ def test_a_package_the_rebuild_could_not_install_stays_in_the_snapshots(a_box, f
     images.carried = "missing lazygit\nmissing cowsay\n"
     rec = recipe.record(a_box, paths.box_image(a_box.id))
     assert "lazygit" in rec.packages and rec.packages.count("cowsay") == 1
+
+
+@needs_snapshots
+def test_a_mark_a_crash_left_is_said_with_its_age_and_cleared(
+    tmp_path, monkeypatch, fast, fake_podman, images
+):
+    import datetime as dt
+    import importlib
+    import sys
+
+    from kiwi_custodia import cli
+
+    folder = importlib.import_module("kiwi_proxy.snapshots.folder")
+    now = folder._now
+    shared = tmp_path / "shared"
+    device(tmp_path, monkeypatch, "lime")
+    kc.snap.setup(shared, PASS, device_name="lime")
+    item, ex = a_used_box(fake_podman)
+    kc.take(item)
+    monkeypatch.setattr(folder, "_now", lambda: now() - dt.timedelta(days=60, hours=1))
+    kc.started(item)  # and crashed
+    monkeypatch.setattr(folder, "_now", now)
+    device(tmp_path, monkeypatch, "titan")
+    kc.snap.setup(shared, PASS, device_name="titan")
+    make_exit("work")
+    item = kc.restore(item.id, kc.snap.history(kc.KIND, item.id)[0].id)
+
+    check = kc.before_start(item)
+    assert check.in_use_text().startswith("lime for 60 days (since ") and check.can_clear
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    answers, asked = iter(["c", "s", "x"]), []
+    monkeypatch.setattr("builtins.input", lambda q: (asked.append(q), next(answers))[1])
+
+    def look():
+        return cli._look_before_start(store.load(item.id))
+
+    assert look() is None  # cancelled
+    assert look() is not None and kc.before_start(item).in_use  # started anyway: it stays
+    assert look() is not None and not kc.before_start(item).in_use  # not in use any more
+    assert len(asked) == 3 and look() is not None, "nothing left to ask"

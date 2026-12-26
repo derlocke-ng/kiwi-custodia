@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **"In use on another device" says for how long, and can be cleared.** A computer that
+  crashed left its mark for good, and every start asked again. The question now has "Not in
+  use any more", also in the terminal. The button needs Kiwi Proxy 0.34.0.
+
 ## 0.12.2
 
 - Two apps or commands that build the tunnel image at the same moment no longer both build it:

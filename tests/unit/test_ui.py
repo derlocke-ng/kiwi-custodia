@@ -230,3 +230,19 @@ def test_a_box_whose_folder_was_not_checked_starts_and_says_so(a_box, monkeypatc
     assert fake.toasts == [
         f"Snapshot folder not checked (not mounted); {a_box.name} starts as it is here"
     ]
+
+
+def test_the_in_use_question_offers_to_clear_a_stale_mark(monkeypatch):
+    import types
+
+    from kiwi_custodia.ui.start_prompt import in_use_dialog
+
+    check = types.SimpleNamespace(in_use_text=lambda: "lime for 60 days (since …)", can_clear=True)
+    got = []
+    dialog = in_use_dialog("work", check, got.append)
+    assert "lime for 60 days" in dialog.get_body()
+    assert dialog.get_response_label("clear") == "Not in use any more"
+    dialog.emit("response", "clear")
+    assert got == ["clear"]
+    check.can_clear = False  # an older Kiwi Proxy cannot
+    assert not in_use_dialog("work", check, got.append).has_response("clear")

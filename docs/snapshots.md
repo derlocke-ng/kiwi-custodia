@@ -102,6 +102,8 @@ home is copied as it is.
 - **In use elsewhere.** A box that is running on another device says so in
   its row, and kiwi-custodia asks before it starts here. The folder can tell
   only as fast as your sync client carries it.
+  The question says for how long. A computer that crashed never says that it
+  is done: choose **Not in use any more**, and the mark is gone on every device.
 
 The app asks in a dialog, and `kiwi-custodia up`, `enter` and `run` ask in the
 terminal. `up --restore` and `up --as-is` answer the question in advance.

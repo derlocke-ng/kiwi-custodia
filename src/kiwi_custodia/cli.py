@@ -754,18 +754,22 @@ def _look_before_start(box: Box, *, restore: bool = False) -> Box | None:
     if restore and rel and rel.newer_elsewhere:
         choice = "restore"
     elif sys.stdin.isatty():
-        for device, since in check.in_use or []:
-            if (
-                _ask_tty(
-                    f"{box.name} is in use on {device} since {snap.when_text(since)} (as far as the "
-                    "snapshot folder knows). Start anyway? [y/N] ",
-                    {"y": "go", "n": "cancel"},
-                    "n",
-                )
-                == "cancel"
-            ):
+        if check.in_use:
+            _p(
+                f"{box.name} is in use on {check.in_use_text()}, as far as the snapshot folder knows."
+            )
+            answer = _ask_tty(
+                "  [s] start anyway\n"
+                + ("  [x] not in use there any more: start\n" if check.can_clear else "")
+                + "  [c] cancel\nChoice [c]: ",
+                {"s": "go", "c": "cancel"} | ({"x": "clear"} if check.can_clear else {}),
+                "c",
+            )
+            if answer == "cancel":
                 _p("not started")
                 return None
+            if answer == "clear":
+                check.not_in_use()
         choice = "asis"
         if rel and getattr(rel, "several", False):
             _p(f"{box.name} has copies that differ: {rel.devices()}.")
