@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **A snapshot sends only what changed** in a box, with Kiwi Proxy 0.35.0 (see its
-  changelog: update it on every device that shares the snapshot folder). The size shown for a
+- **Snapshots can send only what changed** in a box: with Kiwi Proxy 0.35.0, turn on "Send
+  only what changed" in Preferences, Snapshots, once all your devices are updated. The size shown for a
   snapshot is what it added; for a box that is only in the folder, what restoring it fetches.
 
 ## 0.13.0
