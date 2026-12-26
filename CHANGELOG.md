@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 - **Snapshots can send only what changed** in a box: with Kiwi Proxy 0.35.0, turn on "Send
   only what changed" in Preferences, Snapshots, once all your devices are updated. The size shown for a
