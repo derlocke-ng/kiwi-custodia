@@ -421,7 +421,11 @@ def restore(box_id: str, sid: str) -> Box:
     snapshot first."""
     _require()
     metas = snap.history(KIND, box_id)
-    meta = next((m for m in metas if m.id == sid or m.id.startswith(sid)), None)
+    meta = (
+        snap.find(metas, sid)  # kiwi-proxy 0.35: refuses a short id that several have
+        if hasattr(snap, "find")
+        else next((m for m in metas if m.id == sid or m.id.startswith(sid)), None)
+    )
     if meta is None:
         raise RestoreError(f"no snapshot {sid} of this box in the folder")
     if name := missing_exit(meta):
